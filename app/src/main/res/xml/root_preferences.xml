@@ -48,19 +48,20 @@
 
     <PreferenceCategory app:title="@string/pref_subtitle_header">
 
-        <SwitchPreferenceCompat
-            app:key="subtitleStyleEmbedded"
-            app:defaultValue="true"
-            android:summaryOn="@string/pref_subtitle_style_embedded_on"
-            android:summaryOff="@string/pref_subtitle_style_embedded_off"
-            app:title="@string/pref_subtitle_style_embedded" />
+        <Preference
+            app:selectable="false"
+            app:summary="@string/pref_subtitle_message" />
 
         <SwitchPreferenceCompat
-            app:key="subtitleStyleBold"
+            app:key="subtitleCustomFontEnabled"
             app:defaultValue="false"
-            android:summaryOn="@string/pref_subtitle_style_bold_on"
-            android:summaryOff="@string/pref_subtitle_style_bold_off"
-            app:title="@string/pref_subtitle_style_bold" />
+            app:title="@string/pref_custom_subtitle_font" />
+
+        <Preference
+            app:key="subtitleCustomFontChoose"
+            app:enabled="false"
+            app:summary="@string/pref_custom_subtitle_font_not_set"
+            app:title="@string/pref_choose_custom_font" />
 
         <Preference
             app:title="@string/pref_captioning_preferences">

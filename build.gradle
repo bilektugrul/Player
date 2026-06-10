@@ -12,6 +12,10 @@ buildscript {
     }
 }
 
+plugins {
+    alias(libs.plugins.gradle.versions)
+}
+
 allprojects {
     repositories {
         google()

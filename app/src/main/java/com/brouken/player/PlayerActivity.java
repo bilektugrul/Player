@@ -18,6 +18,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.content.UriPermission;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
@@ -57,6 +58,8 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.os.Handler;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.RequiresApi;
@@ -85,6 +88,7 @@ import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.extractor.DefaultExtractorsFactory;
+import androidx.media3.extractor.text.SubtitleParser;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
 import androidx.media3.extractor.ts.TsExtractor;
 import androidx.media3.session.MediaSession;
@@ -98,6 +102,10 @@ import androidx.media3.exoplayer.DefaultLoadControl;
 
 import com.brouken.player.dtpv.DoubleTapPlayerView;
 import com.brouken.player.dtpv.youtube.YouTubeOverlay;
+import com.brouken.player.osd.OsdSettingsController;
+import com.brouken.player.subtitle.CueModifier;
+import com.brouken.player.subtitle.parser.EnhancedSubtitleParserFactory;
+import com.brouken.player.subtitle.parser.OffsetSubtitleParserFactory;
 import com.getkeepsafe.taptargetview.TapTarget;
 import com.getkeepsafe.taptargetview.TapTargetView;
 import com.google.android.material.snackbar.Snackbar;
@@ -111,6 +119,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import kotlin.Unit;
 
 public class PlayerActivity extends Activity {
 
@@ -124,6 +135,7 @@ public class PlayerActivity extends Activity {
     public CustomPlayerView playerView;
     public static ExoPlayer player;
     private YouTubeOverlay youTubeOverlay;
+    private OsdSettingsController osdSettingsController;
 
     private Object mPictureInPictureParamsBuilder;
 
@@ -146,7 +158,7 @@ public class PlayerActivity extends Activity {
     private static final int REQUEST_CHOOSER_VIDEO_MEDIASTORE = 20;
     private static final int REQUEST_CHOOSER_SUBTITLE_MEDIASTORE = 21;
     private static final int REQUEST_SETTINGS = 100;
-    private static final int REQUEST_SYSTEM_CAPTIONS = 200;
+    public static final int REQUEST_SYSTEM_CAPTIONS = 200;
     public static final int CONTROLLER_TIMEOUT = 3500;
     private static final String ACTION_MEDIA_CONTROL = "media_control";
     private static final String EXTRA_CONTROL_TYPE = "control_type";
@@ -171,12 +183,14 @@ public class PlayerActivity extends Activity {
     private boolean restorePlayState;
     private boolean restorePlayStateAllowed;
     private boolean play;
-    private float subtitlesScale;
+    // private float subtitlesScale;
     private boolean isScrubbing;
     private boolean scrubbingNoticeable;
     private long scrubbingStart;
     public boolean frameRendered;
     private boolean alive;
+    private final AtomicInteger subtitleDelayMs = new AtomicInteger();
+    private final Runnable subtitleDelayApplyRunnable = this::applySubtitleDelay;
     public static boolean focusPlay = false;
     private Uri nextUri;
     private static boolean isTvBox;
@@ -234,6 +248,8 @@ public class PlayerActivity extends Activity {
         }
     };
 
+    final Object onBackInvokedCallback = createOnBackInvokedCallback();
+
     @RequiresApi(api = Build.VERSION_CODES.O)
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -266,6 +282,8 @@ public class PlayerActivity extends Activity {
         if (isTvBox) {
             AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         }
+
+        mPrefs.mSharedPreferences.registerOnSharedPreferenceChangeListener(preferenceListener);
 
         final Intent launchIntent = getIntent();
         final String action = launchIntent.getAction();
@@ -309,17 +327,26 @@ public class PlayerActivity extends Activity {
                         defaultSub = (Uri) subsEnable[0];
                     }
 
-                    Parcelable[] subs = bundle.getParcelableArray(API_SUBS);
+                    Parcelable[] subParcelableArray = bundle.getParcelableArray(API_SUBS);
+                    if (subParcelableArray == null) subParcelableArray = new Parcelable[0];
+
+                    List<Uri> subUriList = new ArrayList<>(subParcelableArray.length);
+                    for (Parcelable parcelable : subParcelableArray) {
+                        Uri element = (Uri) parcelable;
+                        subUriList.add(element);
+                    }
+
+                    List<Uri> subs = new SubtitleConverter().convertSubtitles(this, subUriList);
                     String[] subsName = bundle.getStringArray(API_SUBS_NAME);
-                    if (subs != null && subs.length > 0) {
-                        for (int i = 0; i < subs.length; i++) {
-                            Uri sub = (Uri) subs[i];
-                            String name = null;
-                            if (subsName != null && subsName.length > i) {
-                                name = subsName[i];
-                            }
-                            apiSubs.add(SubtitleUtils.buildSubtitle(this, sub, name, sub.equals(defaultSub)));
+
+                    for (int i = 0; i < subs.size(); i++) {
+                        Uri sub = subs.get(i);
+                        String name = null;
+                        if (subsName != null && subsName.length > i) {
+                            name = subsName[i];
                         }
+                        boolean selected = sub.equals(defaultSub) || subs.size() == 1;
+                        apiSubs.add(SubtitleUtils.buildSubtitle(this, sub, name, selected));
                     }
                 }
 
@@ -354,7 +381,7 @@ public class PlayerActivity extends Activity {
         playerView.setControllerHideOnTouch(false);
         playerView.setControllerAutoShow(true);
 
-        ((DoubleTapPlayerView)playerView).setDoubleTapEnabled(false);
+        ((DoubleTapPlayerView) playerView).setDoubleTapEnabled(false);
 
         timeBar = playerView.findViewById(R.id.exo_progress);
         timeBar.addListener(new TimeBar.OnScrubListener() {
@@ -553,7 +580,7 @@ public class PlayerActivity extends Activity {
                     bottomBarPaddingBottom = windowInsets.getSystemWindowInsetBottom();
                     progressBarMarginBottom = windowInsets.getSystemWindowInsetBottom();
                 } else {
-                    view.setPadding(0, windowInsets.getSystemWindowInsetTop(),0, windowInsets.getSystemWindowInsetBottom());
+                    view.setPadding(0, windowInsets.getSystemWindowInsetTop(), 0, windowInsets.getSystemWindowInsetBottom());
                 }
 
                 Utils.setViewParams(titleView, paddingLeft + titleViewPaddingHorizontal, titleViewPaddingVertical, paddingRight + titleViewPaddingHorizontal, titleViewPaddingVertical,
@@ -571,6 +598,9 @@ public class PlayerActivity extends Activity {
             }
             return windowInsets;
         });
+
+        osdSettingsController = new OsdSettingsController(this);
+
         timeBar.setAdMarkerColor(Color.argb(0x00, 0xFF, 0xFF, 0xFF));
         timeBar.setPlayedAdMarkerColor(Color.argb(0x98, 0xFF, 0xFF, 0xFF));
 
@@ -626,8 +656,7 @@ public class PlayerActivity extends Activity {
         });
 
         exoSubtitle.setOnLongClickListener(v -> {
-            enableRotation();
-            safelyStartActivityForResult(new Intent(Settings.ACTION_CAPTIONING_SETTINGS), REQUEST_SYSTEM_CAPTIONS);
+            osdSettingsController.showSubtitleSettings();
             return true;
         });
 
@@ -704,6 +733,21 @@ public class PlayerActivity extends Activity {
                         errorToShow = null;
                     }
                 }
+
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && isTvBox) {
+                    if (visibility == View.VISIBLE) {
+                        if (player != null /*&& player.isPlaying()*/) {
+                            //noinspection DataFlowIssue
+                            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                                    (OnBackInvokedCallback) onBackInvokedCallback
+                            );
+                        }
+                    } else {
+                        //noinspection DataFlowIssue
+                        getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback((OnBackInvokedCallback) onBackInvokedCallback);
+                    }
+                }
             }
         });
 
@@ -734,6 +778,18 @@ public class PlayerActivity extends Activity {
             if (useMediaStore()) {
                 Utils.scanMediaStorage(this);
             }
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_SYSTEM_NAVIGATION_OBSERVER,
+                    () -> restorePlayStateAllowed = false
+            );
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                    this::onBackPressed
+            );
         }
     }
 
@@ -780,6 +836,12 @@ public class PlayerActivity extends Activity {
         }
         playerView.setCustomErrorMessage(null);
         releasePlayer(false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        mPrefs.mSharedPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener);
     }
 
     @SuppressLint("GestureBackNavigation")
@@ -847,7 +909,6 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    @SuppressLint("GestureBackNavigation")
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         switch (keyCode) {
@@ -931,13 +992,18 @@ public class PlayerActivity extends Activity {
                     return true;
                 }
                 break;
+            //noinspection "GestureBackNavigation"
             case KeyEvent.KEYCODE_BACK:
-                if (isTvBox) {
-                    if (controllerVisible && player != null && player.isPlaying()) {
-                        playerView.hideController();
-                        return true;
-                    } else {
-                        onBackPressed();
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    return super.onKeyDown(keyCode, event);
+                } else {
+                    if (isTvBox) {
+                        if (controllerVisible && player != null /*&& player.isPlaying()*/) {
+                            playerView.hideController();
+                            return true;
+                        } else {
+                            onBackPressed();
+                        }
                     }
                 }
                 break;
@@ -1243,15 +1309,26 @@ public class PlayerActivity extends Activity {
                     .setPreferredTextLanguage(locale.getISO3Language())
             );
         }
+
+        int subtitleDelay = mPrefs.getSubtitleDelayForUri(mPrefs.mediaUri);
+        subtitleDelayMs.set(subtitleDelay);
+
+        EnhancedSubtitleParserFactory enhancedSubtitleParserFactory = new EnhancedSubtitleParserFactory(0);
+        SubtitleParser.Factory subtitleParserFactory =
+                new OffsetSubtitleParserFactory(enhancedSubtitleParserFactory, subtitleDelayMs);
+
         // https://github.com/google/ExoPlayer/issues/8571
         DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
                 .setTsExtractorFlags(DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS)
-                .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE);
+                .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
+                .setSubtitleParserFactory(subtitleParserFactory);
+
         @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this)
                 .setExtensionRendererMode(mPrefs.decoderPriority)
                 .setMapDV7ToHevc(mPrefs.mapDV7ToHevc);
 
-        DefaultMediaSourceFactory dataSource = new DefaultMediaSourceFactory(this, extractorsFactory);
+        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(this, extractorsFactory)
+                .setSubtitleParserFactory(subtitleParserFactory);
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setBackBuffer(1000 * 120, true) //for retaining previously loaded 2 minutes of data in buffer
                 .setBufferDurationsMs(5000, 1000 * 310, 1500, 5000)
@@ -1259,8 +1336,7 @@ public class PlayerActivity extends Activity {
 
         ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
                 .setTrackSelector(trackSelector)
-                .setMediaSourceFactory(new DefaultMediaSourceFactory(this, extractorsFactory))
-                .setMediaSourceFactory(dataSource)
+                .setMediaSourceFactory(mediaSourceFactory)
                 .setLoadControl(loadControl);
 
         if (haveMedia && isNetworkUri) {
@@ -1271,7 +1347,10 @@ public class PlayerActivity extends Activity {
                     headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
                     DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory();
                     defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
-                    playerBuilder.setMediaSourceFactory(new DefaultMediaSourceFactory(defaultHttpDataSourceFactory, extractorsFactory));
+                    DefaultMediaSourceFactory networkMediaSourceFactory =
+                            new DefaultMediaSourceFactory(defaultHttpDataSourceFactory, extractorsFactory)
+                                    .setSubtitleParserFactory(subtitleParserFactory);
+                    playerBuilder.setMediaSourceFactory(networkMediaSourceFactory);
                 }
             }
         }
@@ -1283,6 +1362,13 @@ public class PlayerActivity extends Activity {
                 .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                 .build();
         player.setAudioAttributes(audioAttributes, true);
+
+        UtilsKt.calculateFrameRateOnTheFly(player, frameRate -> {
+            if (enhancedSubtitleParserFactory.setFallbackFrameRate(frameRate)) {
+                restartPlayback();
+            }
+            return Unit.INSTANCE;
+        });
 
         if (mPrefs.skipSilence) {
             player.setSkipSilenceEnabled(true);
@@ -1331,7 +1417,7 @@ public class PlayerActivity extends Activity {
             if (apiTitle != null) {
                 title = apiTitle;
             } else {
-                title = Utils.getFileName(PlayerActivity.this, mPrefs.mediaUri);
+                title = Utils.getFileName(PlayerActivity.this, mPrefs.mediaUri, false);
             }
             if (title != null) {
                 final MediaMetadata mediaMetadata = new MediaMetadata.Builder()
@@ -1370,13 +1456,13 @@ public class PlayerActivity extends Activity {
             if (apiTitle != null) {
                 titleView.setText(apiTitle);
             } else {
-                titleView.setText(Utils.getFileName(this, mPrefs.mediaUri));
+                titleView.setText(Utils.getFileName(this, mPrefs.mediaUri, false));
             }
             titleView.setVisibility(View.VISIBLE);
 
             updateButtons(true);
 
-            ((DoubleTapPlayerView)playerView).setDoubleTapEnabled(true);
+            ((DoubleTapPlayerView) playerView).setDoubleTapEnabled(true);
 
             if (!apiAccess) {
                 if (nextUriThread != null) {
@@ -1539,6 +1625,11 @@ public class PlayerActivity extends Activity {
                         }
 
                         updateSubtitleViewMargin(format);
+
+                        if (mPrefs.refreshSubtitleVerticalPositionForVideoHeight(format.height)) {
+                            updateSubtitleStyle(PlayerActivity.this);
+                            osdSettingsController.updateSubtitlePosition();
+                        }
                     }
 
                     if (duration != C.TIME_UNSET && duration > TimeUnit.MINUTES.toMillis(20)) {
@@ -1630,7 +1721,7 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    private void enableRotation() {
+    public void enableRotation() {
         try {
             if (Settings.System.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION) == 0) {
                 Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 1);
@@ -1731,7 +1822,7 @@ public class PlayerActivity extends Activity {
         return intent;
     }
 
-    void safelyStartActivityForResult(final Intent intent, final int code) {
+    public void safelyStartActivityForResult(final Intent intent, final int code) {
         if (intent.resolveActivity(getPackageManager()) == null)
             showSnack(getText(R.string.error_files_missing).toString(), intent.toString());
         else
@@ -1739,7 +1830,7 @@ public class PlayerActivity extends Activity {
     }
 
     private TrackGroup getTrackGroupFromFormatId(int trackType, String id) {
-        if ((id == null && trackType == C.TRACK_TYPE_AUDIO ) || player == null) {
+        if ((id == null && trackType == C.TRACK_TYPE_AUDIO) || player == null) {
             return null;
         }
         for (Tracks.Group group : player.getCurrentTracks().getGroups()) {
@@ -1767,7 +1858,8 @@ public class PlayerActivity extends Activity {
 
         TrackSelectionParameters.Builder overridesBuilder = new TrackSelectionParameters.Builder(this);
         TrackSelectionOverride trackSelectionOverride = null;
-        final List<Integer> tracks = new ArrayList<>(); tracks.add(0);
+        final List<Integer> tracks = new ArrayList<>();
+        tracks.add(0);
         if (subtitleGroup != null) {
             trackSelectionOverride = new TrackSelectionOverride(subtitleGroup, tracks);
             overridesBuilder.addOverride(trackSelectionOverride);
@@ -1824,10 +1916,16 @@ public class PlayerActivity extends Activity {
     }
 
     void setSubtitleTextSize() {
-        setSubtitleTextSize(getResources().getConfiguration().orientation);
+        // setSubtitleTextSize(getResources().getConfiguration().orientation);
+
+        final SubtitleView subtitleView = playerView.getSubtitleView();
+        if (subtitleView != null) {
+            final CaptioningManager captioningManager = (CaptioningManager) getSystemService(Context.CAPTIONING_SERVICE);
+            SubtitleUtils.updateFractionalTextSize(subtitleView, captioningManager, mPrefs);
+        }
     }
 
-    void setSubtitleTextSize(final int orientation) {
+    /*void setSubtitleTextSize(final int orientation) {
         // Tweak text size as fraction size doesn't work well in portrait
         final SubtitleView subtitleView = playerView.getSubtitleView();
         if (subtitleView != null) {
@@ -1844,7 +1942,7 @@ public class PlayerActivity extends Activity {
 
             subtitleView.setFractionalTextSize(size);
         }
-    }
+    }*/
 
     void updateSubtitleViewMargin() {
         if (player == null) {
@@ -1873,6 +1971,13 @@ public class PlayerActivity extends Activity {
                 int videoWidth = metrics.heightPixels / aspectVideo.getDenominator() * aspectVideo.getNumerator();
                 marginHorizontal = (metrics.widthPixels - videoWidth) / 2;
             }
+        } else {
+            // SubtitleView’s height must be the same in both landscape
+            // and portrait modes to maintain the same subtitle size.
+            DisplayMetrics realMetrics = new DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(realMetrics);
+            int minMarginVertical = (realMetrics.heightPixels - realMetrics.widthPixels) / 2;
+            if (marginVertical < minMarginVertical) marginVertical = minMarginVertical;
         }
 
         Utils.setViewParams(playerView.getSubtitleView(), 0, 0, 0, 0,
@@ -1918,7 +2023,7 @@ public class PlayerActivity extends Activity {
         super.onConfigurationChanged(newConfig);
 
         if (!isInPip()) {
-            setSubtitleTextSize(newConfig.orientation);
+            setSubtitleTextSize(/*newConfig.orientation*/);
         }
         updateSubtitleViewMargin();
 
@@ -1949,7 +2054,8 @@ public class PlayerActivity extends Activity {
     }
 
     void showSnack(final String textPrimary, final String textSecondary) {
-        snackbar = Snackbar.make(coordinatorLayout, textPrimary, Snackbar.LENGTH_LONG);
+        int duration = textSecondary != null ? 15000 : Snackbar.LENGTH_SHORT;
+        snackbar = Snackbar.make(coordinatorLayout, textPrimary, duration);
         if (textSecondary != null) {
             snackbar.setAction(R.string.error_details, v -> {
                 final AlertDialog.Builder builder = new AlertDialog.Builder(PlayerActivity.this);
@@ -1983,24 +2089,68 @@ public class PlayerActivity extends Activity {
     void updateSubtitleStyle(final Context context) {
         final CaptioningManager captioningManager = (CaptioningManager) getSystemService(Context.CAPTIONING_SERVICE);
         final SubtitleView subtitleView = playerView.getSubtitleView();
-        final boolean isTablet = Utils.isTablet(context);
-        subtitlesScale = SubtitleUtils.normalizeFontScale(captioningManager.getFontScale(), isTvBox || isTablet);
+        // final boolean isTablet = Utils.isTablet(context);
+        // subtitlesScale = SubtitleUtils.normalizeFontScale(captioningManager.getFontScale(), isTvBox || isTablet);
         if (subtitleView != null) {
             final CaptioningManager.CaptionStyle userStyle = captioningManager.getUserStyle();
             final CaptionStyleCompat userStyleCompat = CaptionStyleCompat.createFromCaptionStyle(userStyle);
+            final int edgeColor = userStyle.hasEdgeColor() ? userStyleCompat.edgeColor : Color.BLACK;
+            final Typeface customTypeface = SubtitleUtils.loadCustomSubtitleTypeface(context, mPrefs);
+            final Typeface typeface = SubtitleUtils.getSubtitleTypeface(mPrefs.subtitleTypeface, userStyleCompat, customTypeface);
             final CaptionStyleCompat captionStyle = new CaptionStyleCompat(
                     userStyle.hasForegroundColor() ? userStyleCompat.foregroundColor : Color.WHITE,
                     userStyle.hasBackgroundColor() ? userStyleCompat.backgroundColor : Color.TRANSPARENT,
                     userStyle.hasWindowColor() ? userStyleCompat.windowColor : Color.TRANSPARENT,
-                    userStyle.hasEdgeType() ? userStyleCompat.edgeType : CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                    userStyle.hasEdgeColor() ? userStyleCompat.edgeColor : Color.BLACK,
-                    Typeface.create(userStyleCompat.typeface != null ? userStyleCompat.typeface : Typeface.DEFAULT,
-                            mPrefs.subtitleStyleBold ? Typeface.BOLD : Typeface.NORMAL));
+                    SubtitleUtils.getSubtitleEdgeType(mPrefs.subtitleEdgeType, userStyle),
+                    edgeColor,
+                    typeface);
+
             subtitleView.setStyle(captionStyle);
             subtitleView.setApplyEmbeddedStyles(mPrefs.subtitleStyleEmbedded);
-            subtitleView.setBottomPaddingFraction(SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION * 2f / 3f);
+            updateSubtitleBottomPaddingFraction(mPrefs.subtitleVerticalPosition);
+            SubtitleUtils.updateFractionalTextSize(subtitleView, captioningManager, mPrefs);
+
+            CueModifier cueModifier = playerView.cueModifier;
+            cueModifier.setSubtitleTypeface(mPrefs.subtitleTypeface, typeface);
+            cueModifier.setSubtitleEdgeType(mPrefs.subtitleEdgeType);
+            cueModifier.setShadowColor(edgeColor);
+            final Player player = PlayerActivity.player;
+            if (player != null && player.isCommandAvailable(Player.COMMAND_GET_TEXT)) {
+                subtitleView.setCues(cueModifier.modifyCues(player.getCurrentCues().cues));
+            }
         }
-        setSubtitleTextSize();
+        // setSubtitleTextSize();
+    }
+
+    private void updateSubtitleBottomPaddingFraction(int subtitleVerticalPosition) {
+        float bottomPaddingFraction = SubtitleView.DEFAULT_BOTTOM_PADDING_FRACTION + (subtitleVerticalPosition * 0.01f);
+        playerView.getSubtitleView().setBottomPaddingFraction(bottomPaddingFraction);
+    }
+
+    public void updateSubtitleDelay(int delayMs) {
+        mPrefs.updateSubtitleDelay(delayMs);
+        playerView.removeCallbacks(subtitleDelayApplyRunnable);
+        playerView.postDelayed(subtitleDelayApplyRunnable, 500);
+    }
+
+    private void applySubtitleDelay() {
+        int newDelayMs = mPrefs.getSubtitleDelayForUri(mPrefs.mediaUri);
+        subtitleDelayMs.set(newDelayMs);
+        restartPlayback();
+    }
+
+    private void restartPlayback() {
+        if (BuildConfig.DEBUG) Utils.log("Restarting playback");
+        if (player != null) {
+            MediaItem currentItem = player.getCurrentMediaItem();
+            if (currentItem != null) {
+                long currentPos = player.getCurrentPosition();
+                boolean playWhenReady = player.getPlayWhenReady();
+                player.setMediaItem(currentItem, currentPos);
+                player.setPlayWhenReady(playWhenReady);
+                player.prepare();
+            }
+        }
     }
 
     void searchSubtitles() {
@@ -2139,7 +2289,7 @@ public class PlayerActivity extends Activity {
     @RequiresApi(api = Build.VERSION_CODES.O)
     @Override
     protected void onUserLeaveHint() {
-        if (mPrefs!= null && mPrefs.autoPiP && player != null && player.isPlaying() && Utils.isPiPSupported(this))
+        if (mPrefs != null && mPrefs.autoPiP && player != null && player.isPlaying() && Utils.isPiPSupported(this))
             enterPiP();
         else
             super.onUserLeaveHint();
@@ -2170,23 +2320,23 @@ public class PlayerActivity extends Activity {
             // TODO: Test/disable on Android 11+
             final View videoSurfaceView = playerView.getVideoSurfaceView();
             if (videoSurfaceView instanceof SurfaceView) {
-                ((SurfaceView)videoSurfaceView).getHolder().setFixedSize(format.width, format.height);
+                ((SurfaceView) videoSurfaceView).getHolder().setFixedSize(format.width, format.height);
             }
 
             Rational rational = Utils.getRational(format);
             if (Build.VERSION.SDK_INT >= 33 &&
                     getPackageManager().hasSystemFeature(FEATURE_EXPANDED_PICTURE_IN_PICTURE) &&
                     (rational.floatValue() > rationalLimitWide.floatValue() || rational.floatValue() < rationalLimitTall.floatValue())) {
-                ((PictureInPictureParams.Builder)mPictureInPictureParamsBuilder).setExpandedAspectRatio(rational);
+                ((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder).setExpandedAspectRatio(rational);
             }
             if (rational.floatValue() > rationalLimitWide.floatValue())
                 rational = rationalLimitWide;
             else if (rational.floatValue() < rationalLimitTall.floatValue())
                 rational = rationalLimitTall;
 
-            ((PictureInPictureParams.Builder)mPictureInPictureParamsBuilder).setAspectRatio(rational);
+            ((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder).setAspectRatio(rational);
         }
-        enterPictureInPictureMode(((PictureInPictureParams.Builder)mPictureInPictureParamsBuilder).build());
+        enterPictureInPictureMode(((PictureInPictureParams.Builder) mPictureInPictureParamsBuilder).build());
     }
 
     void setEndControlsVisible(boolean visible) {
@@ -2210,7 +2360,8 @@ public class PlayerActivity extends Activity {
                 skipToNext();
             }
         });
-        builder.setNegativeButton(android.R.string.cancel, (dialog, which) -> {});
+        builder.setNegativeButton(android.R.string.cancel, (dialog, which) -> {
+        });
         final AlertDialog dialog = builder.create();
         dialog.show();
     }
@@ -2287,7 +2438,7 @@ public class PlayerActivity extends Activity {
         scaleFactor = playerView.getVideoSurfaceView().getScaleX();
         playerView.removeCallbacks(playerView.textClearRunnable);
         playerView.clearIcon();
-        playerView.setCustomErrorMessage((int)(scaleFactor * 100) + "%");
+        playerView.setCustomErrorMessage((int) (scaleFactor * 100) + "%");
         playerView.hideController();
         isScaleStarting = true;
     }
@@ -2300,7 +2451,7 @@ public class PlayerActivity extends Activity {
         }
         scaleFactor = Utils.normalizeScaleFactor(scaleFactor, playerView.getScaleFit());
         playerView.setScale(scaleFactor);
-        playerView.setCustomErrorMessage((int)(scaleFactor * 100) + "%");
+        playerView.setCustomErrorMessage((int) (scaleFactor * 100) + "%");
     }
 
     private void scaleEnd() {
@@ -2351,4 +2502,31 @@ public class PlayerActivity extends Activity {
             }
         }
     }
+
+    private Object createOnBackInvokedCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return (OnBackInvokedCallback) () -> playerView.hideController();
+        } else {
+            return null;
+        }
+    }
+
+    private final SharedPreferences.OnSharedPreferenceChangeListener preferenceListener = (sharedPreferences, key) -> {
+        if (key == null) return;
+        switch (key) {
+            case Prefs.PREF_KEY_SUBTITLE_SIZE:
+            case Prefs.PREF_KEY_SUBTITLE_EDGE_TYPE:
+            case Prefs.PREF_KEY_SUBTITLE_TYPEFACE:
+            case Prefs.PREF_KEY_SUBTITLE_STYLE_EMBEDDED:
+            case Prefs.PREF_KEY_SUBTITLE_CUSTOM_FONT_ENABLED:
+            case Prefs.PREF_KEY_SUBTITLE_CUSTOM_FONT_NAME:
+                updateSubtitleStyle(PlayerActivity.this);
+                break;
+            default:
+                if (key.startsWith(Prefs.PREF_KEY_SUBTITLE_VERTICAL_POSITION)) {
+                    updateSubtitleStyle(PlayerActivity.this);
+                    break;
+                }
+        }
+    };
 }

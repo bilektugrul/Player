@@ -5,18 +5,29 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.preference.PreferenceManager;
+import android.util.Log;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
+
+import com.brouken.player.osd.subtitle.SubtitleEdgeType;
+import com.brouken.player.osd.subtitle.SubtitleTypeface;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 
-class Prefs {
+public class Prefs {
     // Previously used
     // private static final String PREF_KEY_AUDIO_TRACK = "audioTrack";
     // private static final String PREF_KEY_AUDIO_TRACK_FFMPEG = "audioTrackFfmpeg";
@@ -45,8 +56,19 @@ class Prefs {
     private static final String PREF_KEY_DECODER_PRIORITY = "decoderPriority";
     private static final String PREF_KEY_MAP_DV7 = "mapDV7ToHevc";
     private static final String PREF_KEY_LANGUAGE_AUDIO = "languageAudio";
-    private static final String PREF_KEY_SUBTITLE_STYLE_EMBEDDED = "subtitleStyleEmbedded";
-    private static final String PREF_KEY_SUBTITLE_STYLE_BOLD = "subtitleStyleBold";
+    static final String PREF_KEY_SUBTITLE_STYLE_EMBEDDED = "subtitleStyleEmbedded";
+    static final String PREF_KEY_SUBTITLE_TYPEFACE = "subtitleTypeface";
+    static final String PREF_KEY_SUBTITLE_VERTICAL_POSITION = "subtitleVerticalPosition";
+    static final String PREF_KEY_SUBTITLE_SIZE = "subtitleSize";
+    static final String PREF_KEY_SUBTITLE_EDGE_TYPE = "subtitleEdgeType";
+    static final String PREF_KEY_SUBTITLE_CUSTOM_FONT_ENABLED = "subtitleCustomFontEnabled";
+    static final String PREF_KEY_SUBTITLE_CUSTOM_FONT_NAME = "subtitleCustomFontName";
+    private static final String PREF_KEY_SUBTITLE_DELAY_MAP = "subtitleDelayMap";
+
+    static final String SUBTITLE_CUSTOM_FONT_DIR = "fonts";
+    static final String SUBTITLE_CUSTOM_FONT_FILE_NAME = "custom_subtitle_font";
+
+    private static final int MAX_SUBTITLE_DELAY_ENTRIES = 25;
 
     public static final String TRACK_DEFAULT = "default";
     public static final String TRACK_DEVICE = "device";
@@ -58,6 +80,7 @@ class Prefs {
     public Uri subtitleUri;
     public Uri scopeUri;
     public String mediaType;
+    private int currentVideoHeight = 0;
     public int resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT;
     public Utils.Orientation orientation = Utils.Orientation.UNSPECIFIED;
     public float scale = 1.f;
@@ -80,9 +103,15 @@ class Prefs {
     public boolean mapDV7ToHevc = false;
     public String languageAudio = TRACK_DEVICE;
     public boolean subtitleStyleEmbedded = true;
-    public boolean subtitleStyleBold = false;
+    public int subtitleVerticalPosition = 0;
+    public int subtitleSize = 0;
+    public SubtitleEdgeType subtitleEdgeType = SubtitleEdgeType.Default;
+    public SubtitleTypeface subtitleTypeface = SubtitleTypeface.Regular;
+    public boolean subtitleCustomFontEnabled;
+    public String subtitleCustomFontName;
 
     private LinkedHashMap positions;
+    private final LinkedHashMap<String, Integer> subtitleDelayMap = new LinkedHashMap<>();
 
     public boolean persistentMode = true;
     public long nonPersitentPosition = -1L;
@@ -92,6 +121,15 @@ class Prefs {
         mSharedPreferences = PreferenceManager.getDefaultSharedPreferences(context);
         loadSavedPreferences();
         loadPositions();
+    }
+
+    private static <T extends Enum<T>> T valueOfEnum(@NonNull Class<T> clazz, @Nullable String name, @NonNull T defaultValue) {
+        if (name == null) return defaultValue;
+        try {
+            return Enum.valueOf(clazz, name);
+        } catch (IllegalArgumentException e) {
+            return defaultValue;
+        }
     }
 
     private void loadSavedPreferences() {
@@ -116,6 +154,7 @@ class Prefs {
         askScope = mSharedPreferences.getBoolean(PREF_KEY_ASK_SCOPE, askScope);
         speed = mSharedPreferences.getFloat(PREF_KEY_SPEED, speed);
         loadUserPreferences();
+        loadSubtitleDelays();
     }
 
     public void loadUserPreferences() {
@@ -129,7 +168,12 @@ class Prefs {
         mapDV7ToHevc = mSharedPreferences.getBoolean(PREF_KEY_MAP_DV7, mapDV7ToHevc);
         languageAudio = mSharedPreferences.getString(PREF_KEY_LANGUAGE_AUDIO, languageAudio);
         subtitleStyleEmbedded = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_STYLE_EMBEDDED, subtitleStyleEmbedded);
-        subtitleStyleBold = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_STYLE_BOLD, subtitleStyleBold);
+        subtitleVerticalPosition = getSubtitleVerticalPositionForVideoHeight(currentVideoHeight);
+        subtitleSize = mSharedPreferences.getInt(PREF_KEY_SUBTITLE_SIZE, subtitleSize);
+        subtitleEdgeType = valueOfEnum(SubtitleEdgeType.class, mSharedPreferences.getString(PREF_KEY_SUBTITLE_EDGE_TYPE, null), subtitleEdgeType);
+        subtitleTypeface = valueOfEnum(SubtitleTypeface.class, mSharedPreferences.getString(PREF_KEY_SUBTITLE_TYPEFACE, null), subtitleTypeface);
+        subtitleCustomFontEnabled = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_CUSTOM_FONT_ENABLED, subtitleCustomFontEnabled);
+        subtitleCustomFontName = mSharedPreferences.getString(PREF_KEY_SUBTITLE_CUSTOM_FONT_NAME, subtitleCustomFontName);
     }
 
     public void updateMedia(final Context context, final Uri uri, final String type) {
@@ -137,6 +181,8 @@ class Prefs {
         mediaType = type;
         updateSubtitle(null);
         updateMeta(null, null, AspectRatioFrameLayout.RESIZE_MODE_FIT, 1.f, 1.f);
+        currentVideoHeight = 0;
+        subtitleVerticalPosition = getSubtitleVerticalPositionForVideoHeight(currentVideoHeight);
 
         if (mediaType != null && mediaType.endsWith("/*")) {
             mediaType = null;
@@ -306,6 +352,175 @@ class Prefs {
             sharedPreferencesEditor.remove(PREF_KEY_SCOPE_URI);
         else
             sharedPreferencesEditor.putString(PREF_KEY_SCOPE_URI, uri.toString());
+        sharedPreferencesEditor.apply();
+    }
+
+    public void updateSubtitleVerticalPosition(final int subtitleVerticalPosition) {
+        this.subtitleVerticalPosition = subtitleVerticalPosition;
+        final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
+        sharedPreferencesEditor.putInt(getSubtitleVerticalPositionKey(currentVideoHeight), subtitleVerticalPosition);
+        sharedPreferencesEditor.apply();
+    }
+
+    public boolean refreshSubtitleVerticalPositionForVideoHeight(int videoHeight) {
+        this.currentVideoHeight = videoHeight;
+        int position = getSubtitleVerticalPositionForVideoHeight(videoHeight);
+        if (subtitleVerticalPosition != position) {
+            subtitleVerticalPosition = position;
+            return true;
+        } else {
+            return false;
+        }
+    }
+
+    private int getSubtitleVerticalPositionForVideoHeight(int videoHeight) {
+        String key = getSubtitleVerticalPositionKey(videoHeight);
+        return mSharedPreferences.getInt(key, 0);
+    }
+
+    private String getSubtitleVerticalPositionKey(int videoHeight) {
+        if (videoHeight > 0) {
+            return PREF_KEY_SUBTITLE_VERTICAL_POSITION + "_" + videoHeight;
+        } else {
+            return PREF_KEY_SUBTITLE_VERTICAL_POSITION;
+        }
+    }
+
+    public void updateSubtitleSize(final int subtitleSize) {
+        this.subtitleSize = subtitleSize;
+        final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
+        sharedPreferencesEditor.putInt(PREF_KEY_SUBTITLE_SIZE, subtitleSize);
+        sharedPreferencesEditor.apply();
+    }
+
+    public void updateSubtitleDelay(final int subtitleDelayMs) {
+        if (mediaUri != null) {
+            updateSubtitleDelayForUri(mediaUri, subtitleDelayMs);
+        }
+    }
+
+    public int getSubtitleDelayForUri(@Nullable Uri uri) {
+        String key = getSubtitleDelayKeyFromUri(uri);
+        if (key == null) {
+            return 0;
+        }
+        Integer delay = subtitleDelayMap.get(key);
+        return delay != null ? delay : 0;
+    }
+
+    private void updateSubtitleDelayForUri(@NonNull Uri uri, int delayMs) {
+        String key = getSubtitleDelayKeyFromUri(uri);
+        if (key == null) {
+            return;
+        }
+        subtitleDelayMap.remove(key);
+        subtitleDelayMap.put(key, delayMs);
+        while (subtitleDelayMap.size() > MAX_SUBTITLE_DELAY_ENTRIES) {
+            String oldestKey = subtitleDelayMap.keySet().iterator().next();
+            subtitleDelayMap.remove(oldestKey);
+        }
+        saveSubtitleDelays();
+    }
+
+    private void loadSubtitleDelays() {
+        subtitleDelayMap.clear();
+        String raw = mSharedPreferences.getString(PREF_KEY_SUBTITLE_DELAY_MAP, null);
+        if (raw == null || raw.isEmpty()) {
+            return;
+        }
+        try {
+            JSONArray array = new JSONArray(raw);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject entry = array.optJSONObject(i);
+                if (entry == null) {
+                    continue;
+                }
+                String storedKey = entry.optString("name", null);
+                if (storedKey == null || storedKey.isEmpty()) {
+                    storedKey = entry.optString("uri", null);
+                }
+                String key = normalizeSubtitleDelayKey(storedKey);
+                if (key == null || key.isEmpty()) {
+                    continue;
+                }
+                int delayMs = entry.optInt("delay", 0);
+                subtitleDelayMap.remove(key);
+                subtitleDelayMap.put(key, delayMs);
+                if (subtitleDelayMap.size() >= MAX_SUBTITLE_DELAY_ENTRIES) {
+                    break;
+                }
+            }
+        } catch (JSONException e) {
+            Log.w(Utils.TAG, e);
+        }
+    }
+
+    private void saveSubtitleDelays() {
+        JSONArray array = new JSONArray();
+        try {
+            for (Map.Entry<String, Integer> entry : subtitleDelayMap.entrySet()) {
+                JSONObject object = new JSONObject();
+                object.put("name", entry.getKey());
+                object.put("delay", entry.getValue());
+                array.put(object);
+            }
+        } catch (JSONException e) {
+            Log.w(Utils.TAG, e);
+            return;
+        }
+        final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
+        sharedPreferencesEditor.putString(PREF_KEY_SUBTITLE_DELAY_MAP, array.toString());
+        sharedPreferencesEditor.apply();
+    }
+
+    @Nullable
+    private String getSubtitleDelayKeyFromUri(@Nullable Uri uri) {
+        if (uri == null) {
+            return null;
+        }
+        String fileName = Utils.getFileName(mContext, uri, true);
+        if (fileName == null || fileName.isEmpty()) {
+            return null;
+        }
+        return fileName;
+    }
+
+    @Nullable
+    private String normalizeSubtitleDelayKey(@Nullable String rawKey) {
+        if (rawKey == null || rawKey.isEmpty()) return null;
+
+        boolean looksLikeUri = rawKey.contains("://")
+                || rawKey.startsWith("file:")
+                || rawKey.startsWith("content:");
+
+        if (looksLikeUri) {
+            String normalized = getSubtitleDelayKeyFromUri(Uri.parse(rawKey));
+            if (normalized != null) {
+                return normalized;
+            }
+        }
+
+        return rawKey;
+    }
+
+    public void updateSubtitleEdgeType(final SubtitleEdgeType subtitleEdgeType) {
+        this.subtitleEdgeType = subtitleEdgeType;
+        final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
+        sharedPreferencesEditor.putString(PREF_KEY_SUBTITLE_EDGE_TYPE, subtitleEdgeType.name());
+        sharedPreferencesEditor.apply();
+    }
+
+    public void updateSubtitleTypeface(final SubtitleTypeface subtitleTypeface) {
+        this.subtitleTypeface = subtitleTypeface;
+        final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
+        sharedPreferencesEditor.putString(PREF_KEY_SUBTITLE_TYPEFACE, subtitleTypeface.name());
+        sharedPreferencesEditor.apply();
+    }
+
+    public void updateSubtitleStyleEmbedded(final boolean subtitleStyleEmbedded) {
+        this.subtitleStyleEmbedded = subtitleStyleEmbedded;
+        final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
+        sharedPreferencesEditor.putBoolean(PREF_KEY_SUBTITLE_STYLE_EMBEDDED, subtitleStyleEmbedded);
         sharedPreferencesEditor.apply();
     }
 

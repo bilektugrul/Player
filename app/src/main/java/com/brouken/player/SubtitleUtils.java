@@ -1,13 +1,25 @@
 package com.brouken.player;
 
+import android.annotation.SuppressLint;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.graphics.Typeface;
+import android.graphics.fonts.FontStyle;
 import android.net.Uri;
+import android.os.Build;
+import android.util.Log;
+import android.view.accessibility.CaptioningManager;
 
+import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MimeTypes;
+import androidx.media3.ui.CaptionStyleCompat;
+import androidx.media3.ui.SubtitleView;
+
+import com.brouken.player.osd.subtitle.SubtitleEdgeType;
+import com.brouken.player.osd.subtitle.SubtitleTypeface;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -22,7 +34,7 @@ class SubtitleUtils {
             return MimeTypes.TEXT_SSA;
         } else if (path.endsWith(".vtt")) {
             return MimeTypes.TEXT_VTT;
-        } else if (path.endsWith(".ttml") ||  path.endsWith(".xml") || path.endsWith(".dfxp")) {
+        } else if (path.endsWith(".ttml") || path.endsWith(".xml") || path.endsWith(".dfxp")) {
             return MimeTypes.APPLICATION_TTML;
         } else {
             return MimeTypes.APPLICATION_SUBRIP;
@@ -269,7 +281,7 @@ class SubtitleUtils {
         final String subtitleMime = SubtitleUtils.getSubtitleMime(uri);
         final String subtitleLanguage = SubtitleUtils.getSubtitleLanguage(uri);
         if (subtitleLanguage == null && subtitleName == null)
-            subtitleName = Utils.getFileName(context, uri);
+            subtitleName = Utils.getFileName(context, uri, false);
 
         MediaItem.SubtitleConfiguration.Builder subtitleConfigurationBuilder = new MediaItem.SubtitleConfiguration.Builder(uri)
                 .setMimeType(subtitleMime)
@@ -282,7 +294,7 @@ class SubtitleUtils {
         return subtitleConfigurationBuilder.build();
     }
 
-    public static float normalizeFontScale(float fontScale, boolean small) {
+    /*public static float normalizeFontScale(float fontScale, boolean small) {
         // https://bbc.github.io/subtitle-guidelines/#Presentation-font-size
         float newScale;
         // ¯\_(ツ)_/¯
@@ -306,5 +318,65 @@ class SubtitleUtils {
             newScale = (small ? 0.85f : 1.0f);
         }
         return newScale;
+    }*/
+
+    public static void updateFractionalTextSize(SubtitleView subtitleView, CaptioningManager captioningManager, Prefs prefs) {
+        float fontScale = captioningManager.getFontScale();
+        int subtitleSize = prefs.subtitleSize;
+        float fractionalTextSize = (SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * fontScale) + (subtitleSize * 0.001f);
+        subtitleView.setFractionalTextSize(fractionalTextSize);
+    }
+
+    public static @CaptionStyleCompat.EdgeType int getSubtitleEdgeType(SubtitleEdgeType subtitleEdgeType, CaptioningManager.CaptionStyle captionStyle) {
+        switch (subtitleEdgeType) {
+            case Default:
+                return captionStyle.hasEdgeType() ? captionStyle.edgeType : CaptionStyleCompat.EDGE_TYPE_OUTLINE;
+            case None:
+                return CaptionStyleCompat.EDGE_TYPE_NONE;
+            case Outline:
+            case OutlineShadow:
+                return CaptionStyleCompat.EDGE_TYPE_OUTLINE;
+            case DropShadow:
+                return CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW;
+            case Raised:
+                return CaptionStyleCompat.EDGE_TYPE_RAISED;
+            case Depressed:
+                return CaptionStyleCompat.EDGE_TYPE_DEPRESSED;
+            default:
+                throw new IllegalArgumentException("Unknown subtitleEdgeType: " + subtitleEdgeType);
+        }
+    }
+
+    @Nullable
+    public static Typeface loadCustomSubtitleTypeface(Context context, Prefs prefs) {
+        if (!prefs.subtitleCustomFontEnabled) return null;
+        File fontFile = new File(new File(context.getFilesDir(), Prefs.SUBTITLE_CUSTOM_FONT_DIR), Prefs.SUBTITLE_CUSTOM_FONT_FILE_NAME);
+        if (!fontFile.exists()) return null;
+        try {
+            return Typeface.createFromFile(fontFile);
+        } catch (RuntimeException e) {
+            Log.w(Utils.TAG, e);
+            return null;
+        }
+    }
+
+    @SuppressLint("InlinedApi")
+    public static Typeface getSubtitleTypeface(SubtitleTypeface subtitleTypeface, CaptionStyleCompat userCaptionStyle, @Nullable Typeface customTypeface) {
+        Typeface userTypeface = customTypeface != null ? customTypeface :
+                (userCaptionStyle.typeface != null ? userCaptionStyle.typeface : Typeface.DEFAULT);
+        switch (subtitleTypeface) {
+            case Regular:
+                return Typeface.create(userTypeface, Typeface.NORMAL);
+            case Medium:
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    return Typeface.create(userTypeface, FontStyle.FONT_WEIGHT_MEDIUM, false);
+                } else {
+                    return Typeface.create(userTypeface, Typeface.NORMAL);
+                }
+            case Bold:
+                return Typeface.create(userTypeface, Typeface.BOLD);
+            default:
+                throw new IllegalArgumentException("Unknown subtitleTypeface: " + subtitleTypeface);
+        }
     }
 }
