@@ -66,7 +66,11 @@ public final class EnhancedSubtitleParserFactory implements SubtitleParser.Facto
     }
 
     private void pruneStaleParsers() {
-        microDvdParsers.removeIf(microDvdParserWeakReference -> microDvdParserWeakReference.get() == null);
+        for (WeakReference<MicroDvdParser> ref : microDvdParsers) {
+            if (ref.get() == null) {
+                microDvdParsers.remove(ref);
+            }
+        }
     }
 
 }
