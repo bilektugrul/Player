@@ -32,7 +32,7 @@ android {
         }
     }
     base {
-        archivesName = "just_player_plus"
+        archivesName = "Just.Player.v${defaultConfig.versionName}"
     }
     buildTypes {
         debug {
