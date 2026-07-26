@@ -69,7 +69,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-class Utils {
+public class Utils {
 
     public static final String TAG = "JustPlayer";
 
@@ -660,32 +660,39 @@ class Utils {
     public static Uri convertInputStreamToUTF(Context context, Uri subtitleUri, InputStream inputStream) {
         try {
             DecodedInputStreamReader decodedInputStreamReader = Chardet.decode(inputStream, StandardCharsets.UTF_8);
-            Charset charset = decodedInputStreamReader.charset();
-            if (!StandardCharsets.UTF_8.equals(charset)) {
-                String filename = subtitleUri.getPath();
-                filename = filename.substring(filename.lastIndexOf("/") + 1);
-                final File file = new File(context.getCacheDir(), filename);
-                final BufferedReader bufferedReader = new BufferedReader(decodedInputStreamReader);
-                final BufferedWriter bufferedWriter = new BufferedWriter(new FileWriter(file));
-                char[] buffer = new char[512];
-                int num;
-                int pass = 0;
-                boolean success = true;
-                while ((num = bufferedReader.read(buffer)) != -1) {
-                    bufferedWriter.write(buffer, 0, num);
-                    pass++;
-                    if (pass * 512 > 2_000_000) {
-                        success = false;
-                        break;
-                    }
+            File file;
+            if (subtitleUri != null && "file".equalsIgnoreCase(subtitleUri.getScheme()) && subtitleUri.getPath() != null) {
+                file = new File(subtitleUri.getPath());
+                if (file.getParentFile() != null && !file.getParentFile().exists()) {
+                    file.getParentFile().mkdirs();
                 }
-                bufferedWriter.close();
-                bufferedReader.close();
-                if (success) {
-                    subtitleUri = Uri.fromFile(file);
-                } else {
-                    subtitleUri = null;
+            } else {
+                String filename = subtitleUri != null ? subtitleUri.getPath() : null;
+                if (filename != null && filename.contains("/")) {
+                    filename = filename.substring(filename.lastIndexOf("/") + 1);
                 }
+                file = new File(context.getCacheDir(), filename != null ? filename : "subtitle.srt");
+            }
+            final BufferedReader bufferedReader = new BufferedReader(decodedInputStreamReader);
+            final BufferedWriter bufferedWriter = new BufferedWriter(new FileWriter(file));
+            char[] buffer = new char[512];
+            int num;
+            int pass = 0;
+            boolean success = true;
+            while ((num = bufferedReader.read(buffer)) != -1) {
+                bufferedWriter.write(buffer, 0, num);
+                pass++;
+                if (pass * 512 > 5_000_000) {
+                    success = false;
+                    break;
+                }
+            }
+            bufferedWriter.close();
+            bufferedReader.close();
+            if (success && file.exists() && file.length() > 0) {
+                subtitleUri = Uri.fromFile(file);
+            } else {
+                subtitleUri = null;
             }
         } catch (IOException e) {
             e.printStackTrace();

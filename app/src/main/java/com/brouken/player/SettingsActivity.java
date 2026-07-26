@@ -189,6 +189,54 @@ public class SettingsActivity extends AppCompatActivity {
                     return true;
                 });
             }
+
+            Preference preferenceClearCache = findPreference("clearCachedSubtitles");
+            if (preferenceClearCache != null) {
+                preferenceClearCache.setOnPreferenceClickListener(preference -> {
+                    if (getContext() == null) return true;
+                    int count = clearInternalCachedSubtitles(requireContext());
+                    Toast.makeText(requireContext(), "Cleared " + count + " cached subtitle file(s)", Toast.LENGTH_SHORT).show();
+                    return true;
+                });
+            }
+        }
+
+        private static int clearInternalCachedSubtitles(android.content.Context context) {
+            int deletedCount = 0;
+            File cacheDir = context.getCacheDir();
+            File subtitlesDir = new File(cacheDir, "subtitles");
+
+            if (subtitlesDir.exists() && subtitlesDir.isDirectory()) {
+                File[] files = subtitlesDir.listFiles();
+                if (files != null) {
+                    for (File f : files) {
+                        if (f.isFile() && f.delete()) {
+                            deletedCount++;
+                        }
+                    }
+                }
+            }
+
+            File[] rootCacheFiles = cacheDir.listFiles();
+            if (rootCacheFiles != null) {
+                for (File f : rootCacheFiles) {
+                    if (f.isFile()) {
+                        String name = f.getName().toLowerCase();
+                        if (name.endsWith(".srt") || name.endsWith(".vtt") || name.endsWith(".ass") || name.endsWith(".sub")) {
+                            if (f.delete()) {
+                                deletedCount++;
+                            }
+                        }
+                    }
+                }
+            }
+
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+                    .edit()
+                    .remove("downloadedSubtitleIds")
+                    .apply();
+
+            return deletedCount;
         }
 
         @Override

@@ -81,6 +81,12 @@ public class OsdSettingsController {
     private SubtitleOsdSettingsAdapter.Listener createSubtitleSettingsListener() {
         return new SubtitleOsdSettingsAdapter.Listener() {
             @Override
+            public void onDownloadSubtitles() {
+                osdSettingsWindow.dismiss();
+                playerActivity.showSubtitleDownloaderDialog();
+            }
+
+            @Override
             public void onSubtitlePositionChange(int position) {
                 prefs.updateSubtitleVerticalPosition(position);
             }

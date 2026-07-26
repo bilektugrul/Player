@@ -40,6 +40,7 @@ public class SubtitleOsdSettingsAdapter extends OsdSettingsAdapter {
 
     private OsdSettingsItem[] createSubtitleSettingsArray(int subtitlePosition, int subtitleDelay, int size, SubtitleEdgeType edgeType, SubtitleTypeface typeface, boolean embeddedStyles) {
         return new OsdSettingsItem[]{
+                createDownloadSubtitlesItem(),
                 createPositionItem(subtitlePosition),
                 createDelayItem(subtitleDelay),
                 createSizeItem(size),
@@ -148,6 +149,13 @@ public class SubtitleOsdSettingsAdapter extends OsdSettingsAdapter {
         return new BooleanOsdSettingsItem(title, labelTrue, labelFalse, embeddedStyles, itemListener, this);
     }
 
+    private OsdSettingsItem createDownloadSubtitlesItem() {
+        String title = "Download Subtitles";
+        Drawable icon = getDrawable(context, R.drawable.ic_subtitles_download_24dp);
+        SimpleOsdSettingsItem.Listener itemListener = position -> listener.onDownloadSubtitles();
+        return new SimpleOsdSettingsItem(title, icon, itemListener);
+    }
+
     private OsdSettingsItem createCaptioningPreferenceItem() {
         String title = context.getString(R.string.osd_subtitle_caption_preferences_title);
         @SuppressLint("PrivateResource")
@@ -157,6 +165,8 @@ public class SubtitleOsdSettingsAdapter extends OsdSettingsAdapter {
     }
 
     public interface Listener {
+
+        void onDownloadSubtitles();
 
         void onSubtitlePositionChange(int position);
 
