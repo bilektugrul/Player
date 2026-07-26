@@ -8,6 +8,8 @@ import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.exoplayer.upstream.DefaultAllocator;
 import android.app.AppOpsManager;
 import android.app.PendingIntent;
 import android.app.PictureInPictureParams;
@@ -170,6 +172,8 @@ public class PlayerActivity extends Activity {
     private CoordinatorLayout coordinatorLayout;
     private TextView titleView;
     private ImageButton buttonOpen;
+    private ImageButton buttonDownloadSubtitle;
+    private ImageButton buttonStats;
     private ImageButton buttonPiP;
     private ImageButton buttonAspectRatio;
     private ImageButton buttonRotation;
@@ -438,6 +442,18 @@ public class PlayerActivity extends Activity {
             return true;
         });
 
+        buttonDownloadSubtitle = new ImageButton(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
+        buttonDownloadSubtitle.setImageResource(R.drawable.ic_subtitles_download_24dp);
+        buttonDownloadSubtitle.setId(View.generateViewId());
+        buttonDownloadSubtitle.setContentDescription("Download Subtitles");
+        buttonDownloadSubtitle.setOnClickListener(view -> showSubtitleDownloaderDialog());
+
+        buttonStats = new ImageButton(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
+        buttonStats.setImageResource(R.drawable.ic_performance_stats_24dp);
+        buttonStats.setId(View.generateViewId());
+        buttonStats.setContentDescription("Performance Stats");
+        buttonStats.setOnClickListener(view -> showPerformanceStatsDialog());
+
         if (Utils.isPiPSupported(this)) {
             // TODO: Android 12 improvements:
             // https://developer.android.com/about/versions/12/features/pip-improvements
@@ -667,6 +683,8 @@ public class PlayerActivity extends Activity {
 
         controls.addView(buttonOpen);
         controls.addView(exoSubtitle);
+        controls.addView(buttonDownloadSubtitle);
+        controls.addView(buttonStats);
         controls.addView(buttonAspectRatio);
         if (Utils.isPiPSupported(this) && buttonPiP != null) {
             controls.addView(buttonPiP);
@@ -1325,13 +1343,27 @@ public class PlayerActivity extends Activity {
 
         @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this)
                 .setExtensionRendererMode(mPrefs.decoderPriority)
-                .setMapDV7ToHevc(mPrefs.mapDV7ToHevc);
+                .setMapDV7ToHevc(mPrefs.mapDV7ToHevc)
+                .setEnableDecoderFallback(true);
 
-        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(this, extractorsFactory)
+        MediaTransferTracker transferTracker = new MediaTransferTracker();
+        DefaultDataSource.Factory dataSourceFactory = new DefaultDataSource.Factory(this);
+        dataSourceFactory.setTransferListener(transferTracker);
+
+        DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
                 .setSubtitleParserFactory(subtitleParserFactory);
+
+        int targetBufferBytes = mPrefs.maxRamMb * 1024 * 1024;
+        int backBufferMs = Math.max(1, mPrefs.backBufferSec) * 1000;
+        int forwardBufferMs = Math.max(1, mPrefs.forwardBufferSec) * 1000;
+
+        DefaultAllocator allocator = new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE);
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
-                .setBackBuffer(1000 * 120, true) //for retaining previously loaded 2 minutes of data in buffer
-                .setBufferDurationsMs(5000, 1000 * 310, 1500, 5000)
+                .setAllocator(allocator)
+                .setBackBuffer(backBufferMs, true)
+                .setBufferDurationsMs(forwardBufferMs, forwardBufferMs, Math.min(1500, forwardBufferMs), Math.min(3000, forwardBufferMs))
+                .setTargetBufferBytes(targetBufferBytes)
+                .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
 
         ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
@@ -1345,13 +1377,19 @@ public class PlayerActivity extends Activity {
                 String userInfo = mPrefs.mediaUri.getUserInfo();
                 if (userInfo != null && userInfo.length() > 0 && userInfo.contains(":")) {
                     headers.put("Authorization", "Basic " + Base64.encodeToString(userInfo.getBytes(), Base64.NO_WRAP));
-                    DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory();
-                    defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
-                    DefaultMediaSourceFactory networkMediaSourceFactory =
-                            new DefaultMediaSourceFactory(defaultHttpDataSourceFactory, extractorsFactory)
-                                    .setSubtitleParserFactory(subtitleParserFactory);
-                    playerBuilder.setMediaSourceFactory(networkMediaSourceFactory);
                 }
+                DefaultHttpDataSource.Factory defaultHttpDataSourceFactory = new DefaultHttpDataSource.Factory()
+                        .setConnectTimeoutMs(8000)
+                        .setReadTimeoutMs(8000)
+                        .setAllowCrossProtocolRedirects(true)
+                        .setTransferListener(transferTracker);
+                if (!headers.isEmpty()) {
+                    defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
+                }
+                DefaultMediaSourceFactory networkMediaSourceFactory =
+                        new DefaultMediaSourceFactory(defaultHttpDataSourceFactory, extractorsFactory)
+                                .setSubtitleParserFactory(subtitleParserFactory);
+                playerBuilder.setMediaSourceFactory(networkMediaSourceFactory);
             }
         }
 
@@ -1544,6 +1582,13 @@ public class PlayerActivity extends Activity {
     }
 
     private class PlayerListener implements Player.Listener {
+        @Override
+        public void onTracksChanged(Tracks tracks) {
+            if (mPrefs != null && (mPrefs.subtitleTrackId != null || mPrefs.audioTrackId != null)) {
+                setSelectedTracks(mPrefs.subtitleTrackId, mPrefs.audioTrackId);
+            }
+        }
+
         @Override
         public void onAudioSessionIdChanged(int audioSessionId) {
             try {
@@ -1846,36 +1891,30 @@ public class PlayerActivity extends Activity {
     }
 
     public void setSelectedTracks(final String subtitleId, final String audioId) {
-        if ("#none".equals(subtitleId)) {
-            if (trackSelector == null) {
-                return;
-            }
-            trackSelector.setParameters(trackSelector.buildUponParameters().setDisabledTextTrackSelectionFlags(C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED));
-        }
+        if (player == null) return;
 
         TrackGroup subtitleGroup = getTrackGroupFromFormatId(C.TRACK_TYPE_TEXT, subtitleId);
         TrackGroup audioGroup = getTrackGroupFromFormatId(C.TRACK_TYPE_AUDIO, audioId);
 
-        TrackSelectionParameters.Builder overridesBuilder = new TrackSelectionParameters.Builder(this);
-        TrackSelectionOverride trackSelectionOverride = null;
         final List<Integer> tracks = new ArrayList<>();
         tracks.add(0);
-        if (subtitleGroup != null) {
-            trackSelectionOverride = new TrackSelectionOverride(subtitleGroup, tracks);
-            overridesBuilder.addOverride(trackSelectionOverride);
-        }
-        if (audioGroup != null) {
-            trackSelectionOverride = new TrackSelectionOverride(audioGroup, tracks);
-            overridesBuilder.addOverride(trackSelectionOverride);
+
+        TrackSelectionParameters.Builder builder = player.getTrackSelectionParameters().buildUpon();
+
+        if ("#none".equals(subtitleId)) {
+            if (trackSelector != null) {
+                trackSelector.setParameters(trackSelector.buildUponParameters().setDisabledTextTrackSelectionFlags(C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED));
+            }
+            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+        } else if (subtitleGroup != null) {
+            builder.addOverride(new TrackSelectionOverride(subtitleGroup, tracks));
         }
 
-        if (player != null) {
-            TrackSelectionParameters.Builder trackSelectionParametersBuilder = player.getTrackSelectionParameters().buildUpon();
-            if (trackSelectionOverride != null) {
-                trackSelectionParametersBuilder.setOverrideForType(trackSelectionOverride);
-            }
-            player.setTrackSelectionParameters(trackSelectionParametersBuilder.build());
+        if (audioGroup != null) {
+            builder.addOverride(new TrackSelectionOverride(audioGroup, tracks));
         }
+
+        player.setTrackSelectionParameters(builder.build());
     }
 
     private boolean hasOverrideType(final int trackType) {
@@ -2529,4 +2568,37 @@ public class PlayerActivity extends Activity {
                 }
         }
     };
+
+    public void showSubtitleDownloaderDialog() {
+        if (mPrefs.mediaUri == null) {
+            Toast.makeText(this, "No video loaded", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        com.brouken.player.subtitle.SubtitleDownloaderDialog dialog = new com.brouken.player.subtitle.SubtitleDownloaderDialog(this, mPrefs.mediaUri, subtitleUri -> {
+            mPrefs.updateSubtitle(subtitleUri);
+            if (player != null) {
+                MediaItem mediaItem = player.getCurrentMediaItem();
+                if (mediaItem != null) {
+                    MediaItem.SubtitleConfiguration subtitle = SubtitleUtils.buildSubtitle(this, subtitleUri, null, true);
+                    List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
+                    if (mediaItem.localConfiguration != null && mediaItem.localConfiguration.subtitleConfigurations != null) {
+                        configs.addAll(mediaItem.localConfiguration.subtitleConfigurations);
+                    }
+                    configs.add(subtitle);
+                    mediaItem = mediaItem.buildUpon().setSubtitleConfigurations(configs).build();
+                    player.setMediaItem(mediaItem, false);
+                    setSelectedTracks(subtitle.id, null);
+                }
+            }
+        });
+        dialog.show();
+    }
+
+    public void showPerformanceStatsDialog() {
+        if (player != null) {
+            new PerformanceStatsDialog(this, player).show();
+        } else {
+            Toast.makeText(this, "Player not initialized", Toast.LENGTH_SHORT).show();
+        }
+    }
 }

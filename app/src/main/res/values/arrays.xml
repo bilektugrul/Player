@@ -25,4 +25,62 @@
     <item>2</item>
     <item>0</item>
   </string-array>
+
+  <string-array name="subtitle_language_names">
+    <item>English</item>
+    <item>Spanish</item>
+    <item>French</item>
+    <item>German</item>
+    <item>Turkish</item>
+    <item>Italian</item>
+    <item>Portuguese</item>
+    <item>Russian</item>
+    <item>Arabic</item>
+    <item>Chinese</item>
+    <item>Japanese</item>
+    <item>Korean</item>
+    <item>Dutch</item>
+    <item>Polish</item>
+    <item>Swedish</item>
+    <item>Vietnamese</item>
+  </string-array>
+
+  <string-array name="subtitle_language_codes">
+    <item>eng</item>
+    <item>spa</item>
+    <item>fre</item>
+    <item>ger</item>
+    <item>tur</item>
+    <item>ita</item>
+    <item>por</item>
+    <item>rus</item>
+    <item>ara</item>
+    <item>chi</item>
+    <item>jpn</item>
+    <item>kor</item>
+    <item>dut</item>
+    <item>pol</item>
+    <item>swe</item>
+    <item>vie</item>
+  </string-array>
+
+  <string-array name="subtitle_language_default_values">
+    <item>eng</item>
+  </string-array>
+
+  <string-array name="max_ram_entries">
+    <item>64 MB (Low)</item>
+    <item>128 MB (Standard)</item>
+    <item>256 MB (High Performance)</item>
+    <item>512 MB (Ultra 4K)</item>
+    <item>1024 MB (1 GB Maximum)</item>
+  </string-array>
+
+  <string-array name="max_ram_values">
+    <item>64</item>
+    <item>128</item>
+    <item>256</item>
+    <item>512</item>
+    <item>1024</item>
+  </string-array>
 </resources>

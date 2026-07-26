@@ -44,6 +44,31 @@
             app:summary="@string/pref_repeat_toggle_summary"
             app:title="@string/pref_repeat_toggle" />
 
+        <ListPreference
+            app:key="maxRamMb"
+            app:defaultValue="256"
+            app:title="Max RAM Allocation"
+            app:summary="Maximum memory limit for player buffer allocation"
+            app:entries="@array/max_ram_entries"
+            app:entryValues="@array/max_ram_values"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            app:key="backBufferSec"
+            app:defaultValue="30"
+            app:title="Backward Buffer (seconds)"
+            app:summary="Duration of media retained in memory for backward seeking"
+            android:inputType="number"
+            app:useSimpleSummaryProvider="true" />
+
+        <EditTextPreference
+            app:key="forwardBufferSec"
+            app:defaultValue="30"
+            app:title="Forward Buffer (seconds)"
+            app:summary="Target duration of media buffered ahead for playback"
+            android:inputType="number"
+            app:useSimpleSummaryProvider="true" />
+
     </PreferenceCategory>
 
     <PreferenceCategory app:title="@string/pref_subtitle_header">
@@ -62,6 +87,25 @@
             app:enabled="false"
             app:summary="@string/pref_custom_subtitle_font_not_set"
             app:title="@string/pref_choose_custom_font" />
+
+        <MultiSelectListPreference
+            app:key="subtitleDownloadLanguages"
+            app:title="Default Subtitle Languages"
+            app:summary="Select default languages to search in OpenSubtitles"
+            app:entries="@array/subtitle_language_names"
+            app:entryValues="@array/subtitle_language_codes"
+            app:defaultValue="@array/subtitle_language_default_values" />
+
+        <EditTextPreference
+            app:key="openSubtitlesApiKey"
+            app:title="OpenSubtitles API Key"
+            app:summary="Optional API key for OpenSubtitles.com API v1"
+            app:useSimpleSummaryProvider="true" />
+
+        <Preference
+            app:key="clearCachedSubtitles"
+            app:title="Clear Cached Subtitles"
+            app:summary="Delete subtitles downloaded to app internal storage" />
 
         <Preference
             app:title="@string/pref_captioning_preferences">

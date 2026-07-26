@@ -23,6 +23,8 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -51,6 +53,9 @@ public class Prefs {
     private static final String PREF_KEY_SKIP_SILENCE = "skipSilence";
     private static final String PREF_KEY_FRAMERATE_MATCHING = "frameRateMatching";
     private static final String PREF_KEY_REPEAT_TOGGLE = "repeatToggle";
+    private static final String PREF_KEY_MAX_RAM_MB = "maxRamMb";
+    private static final String PREF_KEY_BACK_BUFFER_SEC = "backBufferSec";
+    private static final String PREF_KEY_FORWARD_BUFFER_SEC = "forwardBufferSec";
     private static final String PREF_KEY_SPEED = "speed";
     private static final String PREF_KEY_FILE_ACCESS = "fileAccess";
     private static final String PREF_KEY_DECODER_PRIORITY = "decoderPriority";
@@ -98,6 +103,9 @@ public class Prefs {
     public boolean skipSilence = false;
     public boolean frameRateMatching = false;
     public boolean repeatToggle = false;
+    public int maxRamMb = 256;
+    public int backBufferSec = 30;
+    public int forwardBufferSec = 30;
     public String fileAccess = "auto";
     public int decoderPriority = DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON;
     public boolean mapDV7ToHevc = false;
@@ -107,8 +115,15 @@ public class Prefs {
     public int subtitleSize = 0;
     public SubtitleEdgeType subtitleEdgeType = SubtitleEdgeType.Default;
     public SubtitleTypeface subtitleTypeface = SubtitleTypeface.Regular;
+    static final String PREF_KEY_OPENSUBTITLES_API_KEY = "openSubtitlesApiKey";
+    static final String PREF_KEY_SUBTITLE_DOWNLOAD_LANGUAGES = "subtitleDownloadLanguages";
+    static final String PREF_KEY_DOWNLOADED_SUBTITLE_IDS = "downloadedSubtitleIds";
+
     public boolean subtitleCustomFontEnabled;
     public String subtitleCustomFontName;
+    public String openSubtitlesApiKey = "";
+    public Set<String> subtitleDownloadLanguages = new HashSet<>();
+    public Set<String> downloadedSubtitleIds = new HashSet<>();
 
     private LinkedHashMap positions;
     private final LinkedHashMap<String, Integer> subtitleDelayMap = new LinkedHashMap<>();
@@ -163,6 +178,15 @@ public class Prefs {
         skipSilence = mSharedPreferences.getBoolean(PREF_KEY_SKIP_SILENCE, skipSilence);
         frameRateMatching = mSharedPreferences.getBoolean(PREF_KEY_FRAMERATE_MATCHING, frameRateMatching);
         repeatToggle = mSharedPreferences.getBoolean(PREF_KEY_REPEAT_TOGGLE, repeatToggle);
+        try {
+            maxRamMb = Integer.parseInt(mSharedPreferences.getString(PREF_KEY_MAX_RAM_MB, String.valueOf(maxRamMb)));
+        } catch (Exception ignored) {}
+        try {
+            backBufferSec = Integer.parseInt(mSharedPreferences.getString(PREF_KEY_BACK_BUFFER_SEC, String.valueOf(backBufferSec)));
+        } catch (Exception ignored) {}
+        try {
+            forwardBufferSec = Integer.parseInt(mSharedPreferences.getString(PREF_KEY_FORWARD_BUFFER_SEC, String.valueOf(forwardBufferSec)));
+        } catch (Exception ignored) {}
         fileAccess = mSharedPreferences.getString(PREF_KEY_FILE_ACCESS, fileAccess);
         decoderPriority = Integer.parseInt(mSharedPreferences.getString(PREF_KEY_DECODER_PRIORITY, String.valueOf(decoderPriority)));
         mapDV7ToHevc = mSharedPreferences.getBoolean(PREF_KEY_MAP_DV7, mapDV7ToHevc);
@@ -174,13 +198,37 @@ public class Prefs {
         subtitleTypeface = valueOfEnum(SubtitleTypeface.class, mSharedPreferences.getString(PREF_KEY_SUBTITLE_TYPEFACE, null), subtitleTypeface);
         subtitleCustomFontEnabled = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_CUSTOM_FONT_ENABLED, subtitleCustomFontEnabled);
         subtitleCustomFontName = mSharedPreferences.getString(PREF_KEY_SUBTITLE_CUSTOM_FONT_NAME, subtitleCustomFontName);
+        openSubtitlesApiKey = mSharedPreferences.getString(PREF_KEY_OPENSUBTITLES_API_KEY, openSubtitlesApiKey);
+        subtitleDownloadLanguages = mSharedPreferences.getStringSet(PREF_KEY_SUBTITLE_DOWNLOAD_LANGUAGES, subtitleDownloadLanguages);
+        downloadedSubtitleIds = mSharedPreferences.getStringSet(PREF_KEY_DOWNLOADED_SUBTITLE_IDS, downloadedSubtitleIds);
+    }
+
+    public void updateSubtitleDownloadLanguages(Set<String> languages) {
+        subtitleDownloadLanguages = languages;
+        mSharedPreferences.edit().putStringSet(PREF_KEY_SUBTITLE_DOWNLOAD_LANGUAGES, languages).apply();
+    }
+
+    public void addDownloadedSubtitle(String id) {
+        if (id == null) return;
+        downloadedSubtitleIds.add(id);
+        mSharedPreferences.edit().putStringSet(PREF_KEY_DOWNLOADED_SUBTITLE_IDS, new HashSet<>(downloadedSubtitleIds)).apply();
+    }
+
+    public void removeDownloadedSubtitle(String id) {
+        if (id == null) return;
+        downloadedSubtitleIds.remove(id);
+        mSharedPreferences.edit().putStringSet(PREF_KEY_DOWNLOADED_SUBTITLE_IDS, new HashSet<>(downloadedSubtitleIds)).apply();
+    }
+
+    public boolean isSubtitleDownloaded(String id) {
+        return id != null && downloadedSubtitleIds.contains(id);
     }
 
     public void updateMedia(final Context context, final Uri uri, final String type) {
         mediaUri = uri;
         mediaType = type;
         updateSubtitle(null);
-        updateMeta(null, null, AspectRatioFrameLayout.RESIZE_MODE_FIT, 1.f, 1.f);
+        updateMeta(audioTrackId, subtitleTrackId, AspectRatioFrameLayout.RESIZE_MODE_FIT, 1.f, 1.f);
         currentVideoHeight = 0;
         subtitleVerticalPosition = getSubtitleVerticalPositionForVideoHeight(currentVideoHeight);
 
