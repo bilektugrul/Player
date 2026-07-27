@@ -54,8 +54,10 @@ public class OsdSettingsController {
         RecyclerView recyclerView = settingsView.findViewById(android.R.id.list);
         recyclerView.setAdapter(subtitleAdapter);
         recyclerView.setLayoutManager(new LinearLayoutManager(context));
+
         osdSettingsWindow =
                 new PopupWindow(settingsView, FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, true);
+
         if (Util.SDK_INT < 23) {
             // Work around issue where tapping outside of the menu area or pressing the back button
             // doesn't dismiss the menu as expected. See: https://github.com/google/ExoPlayer/issues/8272.

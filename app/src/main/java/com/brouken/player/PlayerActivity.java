@@ -8,6 +8,8 @@ import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import androidx.media3.ui.TrackSelectionDialogBuilder;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.exoplayer.upstream.DefaultAllocator;
 import android.app.AppOpsManager;
@@ -443,7 +445,7 @@ public class PlayerActivity extends Activity {
         });
 
         buttonDownloadSubtitle = new ImageButton(this, null, 0, R.style.ExoStyledControls_Button_Bottom);
-        buttonDownloadSubtitle.setImageResource(R.drawable.ic_subtitles_download_24dp);
+        buttonDownloadSubtitle.setImageResource(R.drawable.ic_download_24dp);
         buttonDownloadSubtitle.setId(View.generateViewId());
         buttonDownloadSubtitle.setContentDescription("Download Subtitles");
         buttonDownloadSubtitle.setOnClickListener(view -> showSubtitleDownloaderDialog());

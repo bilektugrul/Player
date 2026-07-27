@@ -151,7 +151,7 @@ public class SubtitleOsdSettingsAdapter extends OsdSettingsAdapter {
 
     private OsdSettingsItem createDownloadSubtitlesItem() {
         String title = "Download Subtitles";
-        Drawable icon = getDrawable(context, R.drawable.ic_subtitles_download_24dp);
+        Drawable icon = getDrawable(context, R.drawable.ic_download_24dp);
         SimpleOsdSettingsItem.Listener itemListener = position -> listener.onDownloadSubtitles();
         return new SimpleOsdSettingsItem(title, icon, itemListener);
     }
