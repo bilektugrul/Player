@@ -5,6 +5,7 @@ import android.content.Context;
 import android.net.Uri;
 import android.text.TextUtils;
 
+import com.brouken.player.SubtitleUtils;
 import com.brouken.player.Utils;
 
 import org.json.JSONArray;
@@ -450,17 +451,34 @@ public class OpenSubtitlesService {
                     }
 
                     File targetFile = getSubtitleFile(context, videoUri, item);
+                    logs.add("Input Video URI: " + (videoUri != null ? videoUri.toString() : "null"));
+                    logs.add("Resolved Target File: " + targetFile.getAbsolutePath());
+                    android.util.Log.d("OpenSubtitles", "Video URI: " + videoUri);
+                    android.util.Log.d("OpenSubtitles", "Target File: " + targetFile.getAbsolutePath());
+
                     Uri convertedUri = Utils.convertInputStreamToUTF(context, Uri.fromFile(targetFile), finalStream);
 
                     if (convertedUri != null) {
-                        logs.add("Successfully saved UTF-8 subtitle: " + convertedUri);
+                        try {
+                            if (convertedUri.getPath() != null) {
+                                File savedFile = new File(convertedUri.getPath());
+                                if (savedFile.exists()) {
+                                    android.media.MediaScannerConnection.scanFile(context, new String[]{ savedFile.getAbsolutePath() }, null, null);
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                        logs.add("Successfully saved UTF-8 subtitle to: " + convertedUri.getPath());
+                        android.util.Log.d("OpenSubtitles", "Saved to: " + convertedUri.getPath());
                         callback.onSuccess(convertedUri, logs);
                     } else {
-                        callback.onError("Failed to parse/convert subtitle content", logs);
+                        logs.add("ERROR: Failed to save/convert file at: " + targetFile.getAbsolutePath());
+                        android.util.Log.e("OpenSubtitles", "Failed to save at: " + targetFile.getAbsolutePath());
+                        callback.onError("Failed to save subtitle file at: " + targetFile.getAbsolutePath(), logs);
                     }
                 }
             } catch (Exception e) {
                 logs.add("Download exception: " + e.getMessage());
+                android.util.Log.e("OpenSubtitles", "Exception: " + e.getMessage(), e);
                 e.printStackTrace();
                 callback.onError(e.getMessage(), logs);
             }
@@ -471,16 +489,65 @@ public class OpenSubtitlesService {
         downloadSubtitle(context, null, item, apiKey, callback);
     }
 
+    public static String getRealPathFromURI(Context context, Uri contentUri) {
+        if (contentUri == null) return null;
+        String scheme = contentUri.getScheme();
+        if ("file".equalsIgnoreCase(scheme) || ContentResolver.SCHEME_FILE.equals(scheme)) {
+            return Uri.decode(contentUri.getPath());
+        }
+        if (ContentResolver.SCHEME_CONTENT.equals(scheme)) {
+            try {
+                String[] proj = { android.provider.MediaStore.Video.Media.DATA };
+                try (android.database.Cursor cursor = context.getContentResolver().query(contentUri, proj, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int columnIndex = cursor.getColumnIndex(android.provider.MediaStore.Video.Media.DATA);
+                        if (columnIndex != -1) {
+                            String path = cursor.getString(columnIndex);
+                            if (path != null && !path.isEmpty()) {
+                                File f = new File(path);
+                                if (f.exists() || f.getParentFile() != null) {
+                                    return path;
+                                }
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+
+            try {
+                String rawPath = Uri.decode(contentUri.getPath());
+                if (rawPath != null) {
+                    String trail = rawPath;
+                    if (trail.contains(":")) {
+                        trail = trail.substring(trail.indexOf(":") + 1);
+                    }
+                    if (!trail.startsWith("/")) {
+                        trail = "/" + trail;
+                    }
+                    File file = new File(android.os.Environment.getExternalStorageDirectory(), trail);
+                    return file.getAbsolutePath();
+                }
+            } catch (Exception ignored) {}
+        }
+        if (contentUri.getPath() != null) {
+            return Uri.decode(contentUri.getPath());
+        }
+        return null;
+    }
+
     public static File getSubtitleFile(Context context, Uri videoUri, SubtitleItem item) {
         File targetDir = null;
         String videoName = null;
 
-        if (videoUri != null && ("file".equalsIgnoreCase(videoUri.getScheme()) || ContentResolver.SCHEME_FILE.equals(videoUri.getScheme()))) {
-            String path = videoUri.getPath();
+        if (videoUri != null) {
+            String path = getRealPathFromURI(context, videoUri);
             if (path != null) {
                 File videoFile = new File(path);
                 File parent = videoFile.getParentFile();
-                if (parent != null && parent.exists() && parent.canWrite()) {
+                if (parent != null) {
+                    if (!parent.exists()) {
+                        try { parent.mkdirs(); } catch (Exception ignored) {}
+                    }
                     targetDir = parent;
                 }
                 String name = videoFile.getName();
@@ -493,7 +560,7 @@ public class OpenSubtitlesService {
             }
         }
 
-        if (targetDir == null) {
+        if (targetDir == null || (!targetDir.exists() && !targetDir.mkdirs())) {
             targetDir = new File(context.getCacheDir(), "subtitles");
             if (!targetDir.exists()) targetDir.mkdirs();
         }

@@ -42,6 +42,10 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.Toast;
 
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+
 import androidx.annotation.RequiresApi;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.media3.common.Format;
@@ -660,21 +664,37 @@ public class Utils {
     public static Uri convertInputStreamToUTF(Context context, Uri subtitleUri, InputStream inputStream) {
         try {
             DecodedInputStreamReader decodedInputStreamReader = Chardet.decode(inputStream, StandardCharsets.UTF_8);
-            File file;
+            File file = null;
+            OutputStream outputStream = null;
+
             if (subtitleUri != null && "file".equalsIgnoreCase(subtitleUri.getScheme()) && subtitleUri.getPath() != null) {
-                file = new File(subtitleUri.getPath());
+                String decodedPath = Uri.decode(subtitleUri.getPath());
+                file = new File(decodedPath);
                 if (file.getParentFile() != null && !file.getParentFile().exists()) {
-                    file.getParentFile().mkdirs();
+                    try { file.getParentFile().mkdirs(); } catch (Exception ignored) {}
                 }
-            } else {
+                try {
+                    outputStream = new FileOutputStream(file);
+                } catch (Exception e) {
+                    android.util.Log.e("Utils", "Direct FileOutputStream failed for " + decodedPath + ": " + e.getMessage());
+                    outputStream = null;
+                }
+            }
+
+            if (outputStream == null) {
                 String filename = subtitleUri != null ? subtitleUri.getPath() : null;
-                if (filename != null && filename.contains("/")) {
-                    filename = filename.substring(filename.lastIndexOf("/") + 1);
+                if (filename != null) {
+                    filename = Uri.decode(filename);
+                    if (filename.contains("/")) {
+                        filename = filename.substring(filename.lastIndexOf("/") + 1);
+                    }
                 }
                 file = new File(context.getCacheDir(), filename != null ? filename : "subtitle.srt");
+                outputStream = new FileOutputStream(file);
             }
+
             final BufferedReader bufferedReader = new BufferedReader(decodedInputStreamReader);
-            final BufferedWriter bufferedWriter = new BufferedWriter(new FileWriter(file));
+            final BufferedWriter bufferedWriter = new BufferedWriter(new OutputStreamWriter(outputStream, StandardCharsets.UTF_8));
             char[] buffer = new char[512];
             int num;
             int pass = 0;
@@ -690,6 +710,9 @@ public class Utils {
             bufferedWriter.close();
             bufferedReader.close();
             if (success && file.exists() && file.length() > 0) {
+                try {
+                    android.media.MediaScannerConnection.scanFile(context, new String[]{ file.getAbsolutePath() }, null, null);
+                } catch (Exception ignored) {}
                 subtitleUri = Uri.fromFile(file);
             } else {
                 subtitleUri = null;

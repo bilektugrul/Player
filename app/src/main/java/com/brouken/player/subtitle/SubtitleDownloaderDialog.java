@@ -189,7 +189,30 @@ public class SubtitleDownloaderDialog {
             window.setBackgroundDrawable(new ColorDrawable(0xEE121820));
         }
 
+        checkStoragePermission();
         performSearch();
+    }
+
+    private void checkStoragePermission() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            if (!android.os.Environment.isExternalStorageManager()) {
+                new AlertDialog.Builder(activity)
+                        .setTitle("Storage Permission Required")
+                        .setMessage("Android requires 'All Files Access' permission to save subtitles directly into your movie folders.\n\nWithout this permission, files cannot be saved into external video directories.")
+                        .setPositiveButton("Grant Permission", (dialog1, which) -> {
+                            try {
+                                android.content.Intent intent = new android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                                intent.setData(Uri.parse("package:" + activity.getPackageName()));
+                                activity.startActivity(intent);
+                            } catch (Exception e) {
+                                android.content.Intent intent = new android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+                                activity.startActivity(intent);
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            }
+        }
     }
 
     private String deriveQueryFromUri(Uri uri) {
@@ -510,7 +533,12 @@ public class SubtitleDownloaderDialog {
                     if (adapter != null) {
                         adapter.notifyDataSetChanged();
                     }
-                    Toast.makeText(activity, "Loaded subtitle: " + item.title, Toast.LENGTH_SHORT).show();
+                    String savedPath = subtitleUri.getPath();
+                    String msg = "Saved subtitle to:\n" + savedPath;
+                    if (savedPath != null && savedPath.contains("/.")) {
+                        msg += "\n\n💡 Folder is hidden (starts with '.'). Turn ON 'Show hidden files' in your file manager to view it.";
+                    }
+                    Toast.makeText(activity, msg, Toast.LENGTH_LONG).show();
                     if (listener != null) {
                         listener.onSubtitleDownloaded(subtitleUri);
                     }
@@ -522,7 +550,8 @@ public class SubtitleDownloaderDialog {
                 activity.runOnUiThread(() -> {
                     progressBar.setVisibility(View.GONE);
                     updateLogDisplay(logs);
-                    Toast.makeText(activity, "Failed to download subtitle: " + error, Toast.LENGTH_SHORT).show();
+                    scrollLogs.setVisibility(View.VISIBLE);
+                    Toast.makeText(activity, "Download Error:\n" + error, Toast.LENGTH_LONG).show();
                 });
             }
         });
