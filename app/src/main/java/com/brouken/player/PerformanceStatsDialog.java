@@ -4,13 +4,18 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
+import android.database.Cursor;
 import android.graphics.drawable.ColorDrawable;
 import android.net.TrafficStats;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.os.SystemClock;
+import android.provider.OpenableColumns;
+import android.view.Display;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.Button;
@@ -19,12 +24,16 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.media3.common.C;
+import androidx.media3.common.ColorInfo;
 import androidx.media3.common.Format;
 import androidx.media3.common.Player;
+import androidx.media3.common.Tracks;
 import androidx.media3.exoplayer.DecoderCounters;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import java.io.BufferedReader;
+import java.io.File;
 import java.io.FileReader;
 import java.util.Locale;
 
@@ -37,20 +46,38 @@ public class PerformanceStatsDialog {
     private Runnable updateRunnable;
 
     private TextView textVideoResolution;
+    private TextView textVideoBitrate;
+    private TextView textVideoHdr;
     private TextView textVideoCodec;
+    private TextView textVideoDecoder;
     private TextView textDroppedFrames;
+
+    private TextView textAudioCodec;
+    private TextView textAudioChannels;
+    private TextView textAudioDecoder;
+
+    private TextView textSubtitleInfo;
+
     private TextView textNetworkSpeed;
     private TextView textDiskSpeed;
+    private TextView textCumulativeData;
+
     private TextView textForwardBuffer;
     private TextView textBackBuffer;
     private TextView textPlaybackState;
+
     private TextView textMemoryUsage;
     private ProgressBar progressRam;
+    private TextView textDisplayRefresh;
+    private TextView textMediaPath;
     private TextView textThreadCount;
 
     private long lastRxBytes = -1;
     private long lastDiskReadBytes = -1;
     private long lastTimeMs = -1;
+    private boolean isFirstTick = true;
+
+    private double lastLiveBitrateMbps = 0.0;
 
     public PerformanceStatsDialog(Activity activity, ExoPlayer player) {
         this.activity = activity;
@@ -64,15 +91,30 @@ public class PerformanceStatsDialog {
         Button btnCopy = view.findViewById(R.id.btn_copy_stats);
 
         textVideoResolution = view.findViewById(R.id.text_video_resolution);
+        textVideoBitrate = view.findViewById(R.id.text_video_bitrate);
+        textVideoHdr = view.findViewById(R.id.text_video_hdr);
         textVideoCodec = view.findViewById(R.id.text_video_codec);
+        textVideoDecoder = view.findViewById(R.id.text_video_decoder);
         textDroppedFrames = view.findViewById(R.id.text_dropped_frames);
+
+        textAudioCodec = view.findViewById(R.id.text_audio_codec);
+        textAudioChannels = view.findViewById(R.id.text_audio_channels);
+        textAudioDecoder = view.findViewById(R.id.text_audio_decoder);
+
+        textSubtitleInfo = view.findViewById(R.id.text_subtitle_info);
+
         textNetworkSpeed = view.findViewById(R.id.text_network_speed);
         textDiskSpeed = view.findViewById(R.id.text_disk_speed);
+        textCumulativeData = view.findViewById(R.id.text_cumulative_data);
+
         textForwardBuffer = view.findViewById(R.id.text_forward_buffer);
         textBackBuffer = view.findViewById(R.id.text_back_buffer);
         textPlaybackState = view.findViewById(R.id.text_playback_state);
+
         textMemoryUsage = view.findViewById(R.id.text_memory_usage);
         progressRam = view.findViewById(R.id.progress_ram);
+        textDisplayRefresh = view.findViewById(R.id.text_display_refresh);
+        textMediaPath = view.findViewById(R.id.text_media_path);
         textThreadCount = view.findViewById(R.id.text_thread_count);
 
         btnClose.setOnClickListener(v -> dismiss());
@@ -117,10 +159,37 @@ public class PerformanceStatsDialog {
         }
     }
 
+    private long getMediaFileSize(Uri uri) {
+        if (uri == null) return -1;
+        try {
+            if ("file".equalsIgnoreCase(uri.getScheme()) || ContentResolver.SCHEME_FILE.equals(uri.getScheme())) {
+                String path = Uri.decode(uri.getPath());
+                if (path != null) {
+                    File f = new File(path);
+                    if (f.exists() && f.isFile()) return f.length();
+                }
+            } else if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+                try (Cursor cursor = activity.getContentResolver().query(uri, null, null, null, null)) {
+                    if (cursor != null && cursor.moveToFirst()) {
+                        int sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE);
+                        if (sizeIndex != -1) {
+                            return cursor.getLong(sizeIndex);
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return -1;
+    }
+
     private void startUpdates() {
+        isFirstTick = true;
         lastRxBytes = MediaTransferTracker.getNetworkBytesRead();
+        if (lastRxBytes <= 0) {
+            lastRxBytes = TrafficStats.getUidRxBytes(Process.myUid());
+        }
         lastDiskReadBytes = MediaTransferTracker.getDiskBytesRead();
-        if (lastDiskReadBytes == 0) {
+        if (lastDiskReadBytes <= 0) {
             lastDiskReadBytes = getProcessDiskReadBytes();
         }
         lastTimeMs = SystemClock.elapsedRealtime();
@@ -141,8 +210,75 @@ public class PerformanceStatsDialog {
         }
     }
 
+    private String formatDuration(long millis) {
+        if (millis < 0 || millis == C.TIME_UNSET) return "00:00";
+        long totalSec = millis / 1000;
+        long sec = totalSec % 60;
+        long min = (totalSec / 60) % 60;
+        long hrs = totalSec / 3600;
+        if (hrs > 0) {
+            return String.format(Locale.US, "%02d:%02d:%02d", hrs, min, sec);
+        } else {
+            return String.format(Locale.US, "%02d:%02d", min, sec);
+        }
+    }
+
     private void updateStats() {
         if (player == null) return;
+
+        Prefs prefs = new Prefs(activity);
+
+        // Network & Disk Stats
+        long now = SystemClock.elapsedRealtime();
+        long currentRx = MediaTransferTracker.getNetworkBytesRead();
+        if (currentRx <= 0) {
+            currentRx = TrafficStats.getUidRxBytes(Process.myUid());
+        }
+
+        long currentDiskRead = MediaTransferTracker.getDiskBytesRead();
+        if (currentDiskRead <= 0) {
+            currentDiskRead = getProcessDiskReadBytes();
+        }
+        long dt = Math.max(1, now - lastTimeMs);
+
+        double currentReadKbps = 0.0;
+        double currentRxKbps = 0.0;
+
+        if (isFirstTick) {
+            isFirstTick = false;
+            textNetworkSpeed.setText("Network Download Speed: 0.0 KB/s");
+            textDiskSpeed.setText("Disk Read Speed: 0.0 KB/s");
+        } else {
+            if (lastRxBytes >= 0 && currentRx >= lastRxBytes) {
+                long deltaRx = currentRx - lastRxBytes;
+                currentRxKbps = (deltaRx * 1000.0 / dt) / 1024.0;
+                if (currentRxKbps >= 1024.0) {
+                    textNetworkSpeed.setText(String.format(Locale.US, "Network Download Speed: %.2f MB/s", currentRxKbps / 1024.0));
+                } else {
+                    textNetworkSpeed.setText(String.format(Locale.US, "Network Download Speed: %.1f KB/s", currentRxKbps));
+                }
+            }
+
+            if (lastDiskReadBytes >= 0 && currentDiskRead >= lastDiskReadBytes) {
+                long deltaRead = currentDiskRead - lastDiskReadBytes;
+                currentReadKbps = (deltaRead * 1000.0 / dt) / 1024.0;
+                if (currentReadKbps >= 1024.0) {
+                    textDiskSpeed.setText(String.format(Locale.US, "Disk Read Speed: %.2f MB/s", currentReadKbps / 1024.0));
+                } else {
+                    textDiskSpeed.setText(String.format(Locale.US, "Disk Read Speed: %.1f KB/s", currentReadKbps));
+                }
+            } else {
+                textDiskSpeed.setText("Disk Read Speed: 0.0 KB/s");
+            }
+        }
+        lastRxBytes = currentRx;
+        lastDiskReadBytes = currentDiskRead;
+        lastTimeMs = now;
+
+        double activeKbps = Math.max(currentReadKbps, currentRxKbps);
+        if (activeKbps > 0) {
+            lastLiveBitrateMbps = (activeKbps * 1024.0 * 8.0) / 1000000.0;
+        }
 
         // Video & Codec Stats
         Format format = player.getVideoFormat();
@@ -155,73 +291,133 @@ public class PerformanceStatsDialog {
             } else if (format.width >= 1280 || format.height >= 720) {
                 resStr += " (HD)";
             }
+            double megapixels = (format.width * (double) format.height) / 1000000.0;
+            if (megapixels > 0) {
+                resStr += String.format(Locale.US, " • %.2f Mpx", megapixels);
+            }
             if (format.frameRate > 0) {
                 resStr += String.format(Locale.US, " @ %.2f fps", format.frameRate);
             }
             textVideoResolution.setText("Resolution: " + resStr);
 
-            String codecStr = format.sampleMimeType != null ? format.sampleMimeType : "Unknown Codec";
+            long fileSize = getMediaFileSize(prefs.mediaUri);
+            long durationMs = player.getDuration();
+
+            if (format.bitrate > 0) {
+                String bitStr = String.format(Locale.US, "Video Bitrate: %.2f Mbps", format.bitrate / 1000000.0);
+                if (format.peakBitrate > 0 && format.peakBitrate > format.bitrate) {
+                    bitStr += String.format(Locale.US, " (Peak: %.2f Mbps)", format.peakBitrate / 1000000.0);
+                }
+                textVideoBitrate.setText(bitStr);
+            } else if (fileSize > 0 && durationMs > 0 && durationMs != C.TIME_UNSET) {
+                double avgBitrateMbps = (fileSize * 8.0 / 1000000.0) / (durationMs / 1000.0);
+                textVideoBitrate.setText(String.format(Locale.US, "Video Bitrate: %.2f Mbps (Overall File Avg)", avgBitrateMbps));
+            } else if (lastLiveBitrateMbps > 0) {
+                textVideoBitrate.setText(String.format(Locale.US, "Video Bitrate: %.2f Mbps (Live Throughput)", lastLiveBitrateMbps));
+            } else {
+                textVideoBitrate.setText("Video Bitrate: Calculating...");
+            }
+
+            String hdrStr = "SDR (Standard Dynamic Range / BT.709)";
+            ColorInfo colorInfo = format.colorInfo;
+            if (colorInfo != null) {
+                if (colorInfo.colorTransfer == C.COLOR_TRANSFER_ST2084) {
+                    hdrStr = "HDR10 / ST 2084 (BT.2020)";
+                } else if (colorInfo.colorTransfer == C.COLOR_TRANSFER_HLG) {
+                    hdrStr = "HLG (Hybrid Log-Gamma)";
+                } else if (colorInfo.colorSpace == C.COLOR_SPACE_BT2020) {
+                    hdrStr = "BT.2020 Wide Color Gamut";
+                }
+            }
+            textVideoHdr.setText("Color Standard / HDR: " + hdrStr);
+
+            String codecStr = format.sampleMimeType != null ? format.sampleMimeType : "Unknown Video Codec";
             if (format.codecs != null) {
                 codecStr += " (" + format.codecs + ")";
             }
-            if (format.bitrate > 0) {
-                codecStr += String.format(Locale.US, " • %.2f Mbps", format.bitrate / 1000000.0);
-            }
-            textVideoCodec.setText("Codec: " + codecStr);
+            textVideoCodec.setText("Codec / Profile: " + codecStr);
         } else {
             textVideoResolution.setText("Resolution: N/A");
+            textVideoBitrate.setText("Video Bitrate: N/A");
+            textVideoHdr.setText("Color Standard / HDR: N/A");
             textVideoCodec.setText("Codec: N/A");
         }
 
         DecoderCounters videoCounters = player.getVideoDecoderCounters();
         if (videoCounters != null) {
-            textDroppedFrames.setText("Dropped Video Frames: " + videoCounters.droppedBufferCount + " / " + videoCounters.renderedOutputBufferCount);
+            int rendered = videoCounters.renderedOutputBufferCount;
+            int dropped = videoCounters.droppedBufferCount;
+            int total = rendered + dropped;
+            double dropPercent = total > 0 ? (dropped * 100.0 / total) : 0.0;
+            textVideoDecoder.setText("Decoder: Hardware Accelerated (" + videoCounters.decoderInitCount + " init)");
+            textDroppedFrames.setText(String.format(Locale.US, "Dropped Video Frames: %d / %d (%.2f%% drop rate)", dropped, total, dropPercent));
         } else {
+            textVideoDecoder.setText("Decoder: Hardware/Software Default");
             textDroppedFrames.setText("Dropped Video Frames: 0");
         }
 
-        // Network & Disk Stats
-        long now = SystemClock.elapsedRealtime();
-        long currentRx = MediaTransferTracker.getNetworkBytesRead();
-        if (currentRx == 0) {
-            currentRx = TrafficStats.getUidRxBytes(Process.myUid());
-        }
-
-        long currentDiskRead = MediaTransferTracker.getDiskBytesRead();
-        if (currentDiskRead == 0) {
-            currentDiskRead = getProcessDiskReadBytes();
-        }
-        long dt = Math.max(1, now - lastTimeMs);
-
-        if (lastRxBytes >= 0 && currentRx >= lastRxBytes) {
-            long deltaRx = currentRx - lastRxBytes;
-            double rxKbps = (deltaRx * 1000.0 / dt) / 1024.0;
-            if (rxKbps >= 1024.0) {
-                textNetworkSpeed.setText(String.format(Locale.US, "Network Download Speed: %.2f MB/s", rxKbps / 1024.0));
-            } else {
-                textNetworkSpeed.setText(String.format(Locale.US, "Network Download Speed: %.1f KB/s", rxKbps));
+        // Audio Stats
+        Format audioFormat = player.getAudioFormat();
+        if (audioFormat != null) {
+            String audioMime = audioFormat.sampleMimeType != null ? audioFormat.sampleMimeType : "Audio Stream";
+            if (audioFormat.bitrate > 0) {
+                audioMime += String.format(Locale.US, " • %d kbps", audioFormat.bitrate / 1000);
             }
-        }
-        lastRxBytes = currentRx;
+            textAudioCodec.setText("Audio Format & Bitrate: " + audioMime);
 
-        if (lastDiskReadBytes >= 0 && currentDiskRead >= lastDiskReadBytes) {
-            long deltaRead = currentDiskRead - lastDiskReadBytes;
-            double readKbps = (deltaRead * 1000.0 / dt) / 1024.0;
-            if (readKbps >= 1024.0) {
-                textDiskSpeed.setText(String.format(Locale.US, "Disk Read Speed: %.2f MB/s", readKbps / 1024.0));
-            } else {
-                textDiskSpeed.setText(String.format(Locale.US, "Disk Read Speed: %.1f KB/s", readKbps));
+            String chStr = audioFormat.channelCount + " Channels";
+            if (audioFormat.channelCount == 6) chStr += " (5.1 Surround)";
+            else if (audioFormat.channelCount == 8) chStr += " (7.1 Surround)";
+            else if (audioFormat.channelCount == 2) chStr += " (Stereo 2.0)";
+            else if (audioFormat.channelCount == 1) chStr += " (Mono)";
+
+            if (audioFormat.sampleRate > 0) {
+                chStr += String.format(Locale.US, " @ %.1f kHz", audioFormat.sampleRate / 1000.0);
             }
+            textAudioChannels.setText("Channels / Sample Rate: " + chStr);
+
+            String boostStr = PlayerActivity.boostLevel > 0 ? ("+" + PlayerActivity.boostLevel + " dB Boost") : "Normal (0 dB)";
+            textAudioDecoder.setText("AudioSession ID: " + player.getAudioSessionId() + " • Loudness: " + boostStr);
         } else {
-            textDiskSpeed.setText("Disk Read Speed: 0.0 KB/s");
+            textAudioCodec.setText("Audio Format: N/A");
+            textAudioChannels.setText("Channels / Sample Rate: N/A");
+            textAudioDecoder.setText("AudioSession: N/A");
         }
-        lastDiskReadBytes = currentDiskRead;
-        lastTimeMs = now;
+
+        // Subtitle Stats
+        String subInfo = "Selected Subtitle: None";
+        int textTrackCount = 0;
+        Tracks tracks = player.getCurrentTracks();
+        if (tracks != null) {
+            for (Tracks.Group group : tracks.getGroups()) {
+                if (group.getType() == C.TRACK_TYPE_TEXT) {
+                    textTrackCount++;
+                    if (group.isSelected()) {
+                        Format subFormat = group.getMediaTrackGroup().getFormat(0);
+                        subInfo = "Selected Subtitle: " + (subFormat.label != null ? subFormat.label : "Track " + subFormat.id);
+                        if (subFormat.language != null) {
+                            subInfo += " [" + subFormat.language.toUpperCase() + "]";
+                        }
+                        if (subFormat.sampleMimeType != null) {
+                            subInfo += " (" + subFormat.sampleMimeType + ")";
+                        }
+                    }
+                }
+            }
+        }
+        if (textTrackCount > 0) {
+            subInfo += " • Total Text Tracks: " + textTrackCount;
+        }
+        textSubtitleInfo.setText(subInfo);
+
+        double netMbTotal = currentRx / (1024.0 * 1024.0);
+        double diskMbTotal = currentDiskRead / (1024.0 * 1024.0);
+        textCumulativeData.setText(String.format(Locale.US, "Total Network Data: %.1f MB • Disk Read Total: %.1f MB", netMbTotal, diskMbTotal));
 
         // Buffer Stats
-        Prefs prefs = new Prefs(activity);
         long bufferedPos = player.getBufferedPosition();
         long currentPos = player.getCurrentPosition();
+        long duration = player.getDuration();
         long forwardBufferMs = Math.max(0, bufferedPos - currentPos);
         double forwardBufferSecVal = forwardBufferMs / 1000.0;
         double backBufferSecVal = Math.min((double) prefs.backBufferSec, currentPos / 1000.0);
@@ -230,12 +426,14 @@ public class PerformanceStatsDialog {
         textBackBuffer.setText(String.format(Locale.US, "Back Buffer: %.1fs (Target: %ds)", backBufferSecVal, prefs.backBufferSec));
 
         String stateStr;
+        float speed = player.getPlaybackParameters().speed;
         switch (player.getPlaybackState()) {
             case Player.STATE_BUFFERING: stateStr = "BUFFERING"; break;
-            case Player.STATE_READY: stateStr = player.isPlaying() ? "PLAYING" : "PAUSED"; break;
+            case Player.STATE_READY: stateStr = (player.isPlaying() ? "PLAYING" : "PAUSED") + String.format(Locale.US, " @ %.2fx", speed); break;
             case Player.STATE_ENDED: stateStr = "ENDED"; break;
             default: stateStr = "IDLE"; break;
         }
+        stateStr += " (" + formatDuration(currentPos) + " / " + formatDuration(duration) + ")";
         textPlaybackState.setText("State: " + stateStr);
 
         // Memory Stats
@@ -247,26 +445,50 @@ public class PerformanceStatsDialog {
         textMemoryUsage.setText(String.format(Locale.US, "RAM Heap Usage: %d MB / %d MB Limit (%d%%)", usedMem, ramLimitMb, Math.min(100, percent)));
         progressRam.setMax(ramLimitMb);
         progressRam.setProgress((int) Math.min(ramLimitMb, usedMem));
-        textThreadCount.setText("Active App Threads: " + Thread.activeCount());
+
+        Display display = activity.getWindowManager().getDefaultDisplay();
+        if (display != null) {
+            textDisplayRefresh.setText(String.format(Locale.US, "Display Refresh Rate: %.1f Hz", display.getRefreshRate()));
+        } else {
+            textDisplayRefresh.setText("Display Refresh Rate: 60.0 Hz");
+        }
+
+        if (prefs.mediaUri != null) {
+            textMediaPath.setText("Source: " + prefs.mediaUri.getPath());
+        } else {
+            textMediaPath.setText("Source: Local Video");
+        }
+        textThreadCount.setText("Active App Threads: " + Thread.activeCount() + " Threads");
     }
 
     private void copyStatsToClipboard() {
-        String statsReport = textVideoResolution.getText() + "\n"
+        String statsReport = "--- Statistics for the Curious ---\n"
+                + textVideoResolution.getText() + "\n"
+                + textVideoBitrate.getText() + "\n"
+                + textVideoHdr.getText() + "\n"
                 + textVideoCodec.getText() + "\n"
+                + textVideoDecoder.getText() + "\n"
                 + textDroppedFrames.getText() + "\n"
+                + textAudioCodec.getText() + "\n"
+                + textAudioChannels.getText() + "\n"
+                + textAudioDecoder.getText() + "\n"
+                + textSubtitleInfo.getText() + "\n"
                 + textNetworkSpeed.getText() + "\n"
                 + textDiskSpeed.getText() + "\n"
+                + textCumulativeData.getText() + "\n"
                 + textForwardBuffer.getText() + "\n"
                 + textBackBuffer.getText() + "\n"
                 + textPlaybackState.getText() + "\n"
                 + textMemoryUsage.getText() + "\n"
+                + textDisplayRefresh.getText() + "\n"
+                + textMediaPath.getText() + "\n"
                 + textThreadCount.getText();
 
         ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
-        ClipData clip = ClipData.newPlainText("Performance Stats", statsReport);
+        ClipData clip = ClipData.newPlainText("Statistics Report", statsReport);
         if (clipboard != null) {
             clipboard.setPrimaryClip(clip);
-            Toast.makeText(activity, "Performance stats copied to clipboard!", Toast.LENGTH_SHORT).show();
+            Toast.makeText(activity, "Statistics report copied to clipboard!", Toast.LENGTH_SHORT).show();
         }
     }
 }

@@ -17,7 +17,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:text="Performance &amp; Usage Stats"
+            android:text="Statistics for the Curious"
             android:textColor="#FFFFFF"
             android:textSize="18sp"
             android:textStyle="bold" />
@@ -45,7 +45,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="VIDEO &amp; CODEC"
+                android:text="VIDEO &amp; CODEC TECHNICAL DETAILS"
                 android:textColor="#29B6F6"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -69,10 +69,37 @@
                     android:layout_marginBottom="4dp" />
 
                 <TextView
+                    android:id="@+id/text_video_bitrate"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Video Bitrate: --"
+                    android:textColor="#80D8FF"
+                    android:textSize="13sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/text_video_hdr"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Color Space / HDR: --"
+                    android:textColor="#B0BEC5"
+                    android:textSize="13sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
                     android:id="@+id/text_video_codec"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Codec / Format: --"
+                    android:text="Codec / Profile: --"
+                    android:textColor="#B0BEC5"
+                    android:textSize="13sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/text_video_decoder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Decoder: --"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -86,11 +113,83 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <!-- Audio Section -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="AUDIO &amp; SOUND TECHNICAL DETAILS"
+                android:textColor="#FF7043"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="6dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="#1A222D"
+                android:padding="12dp"
+                android:layout_marginBottom="14dp">
+
+                <TextView
+                    android:id="@+id/text_audio_codec"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Audio Format &amp; Bitrate: --"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/text_audio_channels"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Channels / Sample Rate: --"
+                    android:textColor="#B0BEC5"
+                    android:textSize="13sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/text_audio_decoder"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Audio Session &amp; Enhancer: --"
+                    android:textColor="#B0BEC5"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
+            <!-- Subtitles Section -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="SUBTITLES &amp; TEXT TRACKS"
+                android:textColor="#26A69A"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:layout_marginBottom="6dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:background="#1A222D"
+                android:padding="12dp"
+                android:layout_marginBottom="14dp">
+
+                <TextView
+                    android:id="@+id/text_subtitle_info"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Selected Subtitle: None"
+                    android:textColor="#FFFFFF"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <!-- Network & Disk Throughput Section -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="NETWORK &amp; DISK THROUGHPUT"
+                android:text="NETWORK &amp; STORAGE THROUGHPUT"
                 android:textColor="#AB47BC"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -117,16 +216,25 @@
                     android:id="@+id/text_disk_speed"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Disk Read / Throughput: 0.0 MB/s"
+                    android:text="Disk Read Speed: 0.0 KB/s"
                     android:textColor="#B0BEC5"
-                    android:textSize="13sp" />
+                    android:textSize="13sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/text_cumulative_data"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Total Network Data: 0 MB • Disk Read Total: 0 MB"
+                    android:textColor="#CE93D8"
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <!-- Buffer & Playback Section -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="BUFFER &amp; PLAYBACK"
+                android:text="BUFFER &amp; PLAYBACK HEALTH"
                 android:textColor="#81C784"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -144,7 +252,7 @@
                     android:id="@+id/text_forward_buffer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Forward Buffer: 0.0s (Target: 30s)"
+                    android:text="Forward Buffer: 0.0s"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -153,7 +261,7 @@
                     android:id="@+id/text_back_buffer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Back Buffer: 0.0s (Target: 30s)"
+                    android:text="Back Buffer: 0.0s"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -171,7 +279,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="APP &amp; MEMORY USAGE"
+                android:text="APP &amp; HARDWARE SYSTEM"
                 android:textColor="#FFB74D"
                 android:textSize="12sp"
                 android:textStyle="bold"
@@ -189,7 +297,7 @@
                     android:id="@+id/text_memory_usage"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="RAM Heap: 0 MB / 0 MB"
+                    android:text="RAM Heap Usage: 0 MB / 0 MB"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -205,6 +313,24 @@
                     android:layout_marginBottom="8dp" />
 
                 <TextView
+                    android:id="@+id/text_display_refresh"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Display Refresh Rate: 60.0 Hz"
+                    android:textColor="#B0BEC5"
+                    android:textSize="13sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
+                    android:id="@+id/text_media_path"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Source: --"
+                    android:textColor="#B0BEC5"
+                    android:textSize="12sp"
+                    android:layout_marginBottom="4dp" />
+
+                <TextView
                     android:id="@+id/text_thread_count"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -218,7 +344,7 @@
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="match_parent"
                 android:layout_height="42dp"
-                android:text="Copy Stats to Clipboard"
+                android:text="Copy Statistics Report to Clipboard"
                 android:textColor="#80D8FF"
                 android:background="#1C2430"
                 android:textSize="13sp" />
