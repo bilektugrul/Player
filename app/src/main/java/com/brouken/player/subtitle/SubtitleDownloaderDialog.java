@@ -442,7 +442,15 @@ public class SubtitleDownloaderDialog {
             holder.textInfo.setText(info);
 
             java.io.File localFile = OpenSubtitlesService.getSubtitleFile(activity, videoUri, item);
-            boolean isDownloaded = item.downloaded || (activity.mPrefs != null && activity.mPrefs.isSubtitleDownloaded(item.id)) || (localFile.exists() && localFile.length() > 0);
+            boolean fileExists = localFile != null && localFile.exists() && localFile.length() > 0;
+            boolean isIdTracked = activity.mPrefs != null && activity.mPrefs.isSubtitleDownloaded(item.id);
+
+            if (isIdTracked && !fileExists) {
+                activity.mPrefs.removeDownloadedSubtitle(item.id);
+                isIdTracked = false;
+            }
+
+            boolean isDownloaded = item.downloaded || (isIdTracked && fileExists);
 
             if (isDownloaded) {
                 item.downloaded = true;

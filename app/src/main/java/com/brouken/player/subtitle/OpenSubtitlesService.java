@@ -537,7 +537,6 @@ public class OpenSubtitlesService {
 
     public static File getSubtitleFile(Context context, Uri videoUri, SubtitleItem item) {
         File targetDir = null;
-        String videoName = null;
 
         if (videoUri != null) {
             String path = getRealPathFromURI(context, videoUri);
@@ -550,13 +549,6 @@ public class OpenSubtitlesService {
                     }
                     targetDir = parent;
                 }
-                String name = videoFile.getName();
-                int dot = name.lastIndexOf('.');
-                if (dot > 0) {
-                    videoName = name.substring(0, dot);
-                } else {
-                    videoName = name;
-                }
             }
         }
 
@@ -565,14 +557,25 @@ public class OpenSubtitlesService {
             if (!targetDir.exists()) targetDir.mkdirs();
         }
 
-        String safeId = item.id.replaceAll("[^a-zA-Z0-9._-]", "_");
-        String safeTitle = item.title.replaceAll("[^a-zA-Z0-9._-]", "_");
+        String rawTitle = item.title != null && !item.title.trim().isEmpty() ? item.title.trim() : "subtitle";
+        String ext = item.format != null && !item.format.isEmpty() ? item.format : "srt";
 
-        if (videoName != null) {
-            return new File(targetDir, videoName + "." + item.languageCode + "." + item.format);
-        } else {
-            return new File(targetDir, safeId + "_" + safeTitle + "." + item.format);
+        String baseTitle = rawTitle;
+        if (baseTitle.toLowerCase().endsWith("." + ext.toLowerCase())) {
+            baseTitle = baseTitle.substring(0, baseTitle.length() - (ext.length() + 1));
         }
+
+        String safeBase = baseTitle.replaceAll("[\\\\/:*?\"<>|]", "_");
+        String safeId = item.id != null ? item.id.replaceAll("[^a-zA-Z0-9._-]", "_") : "";
+
+        String fileName;
+        if (!TextUtils.isEmpty(safeId)) {
+            fileName = safeBase + " [" + safeId + "]." + ext;
+        } else {
+            fileName = safeBase + "." + ext;
+        }
+
+        return new File(targetDir, fileName);
     }
 
     public static File getSubtitleFile(Context context, SubtitleItem item) {
@@ -581,10 +584,16 @@ public class OpenSubtitlesService {
 
     public static boolean deleteSubtitleFile(Context context, Uri videoUri, SubtitleItem item) {
         File file = getSubtitleFile(context, videoUri, item);
-        if (file.exists()) {
-            return file.delete();
+        boolean deleted = false;
+        if (file != null && file.exists()) {
+            deleted = file.delete();
+            if (deleted) {
+                try {
+                    android.media.MediaScannerConnection.scanFile(context, new String[]{ file.getAbsolutePath() }, null, null);
+                } catch (Exception ignored) {}
+            }
         }
-        return false;
+        return deleted;
     }
 
     public static boolean deleteSubtitleFile(Context context, SubtitleItem item) {
