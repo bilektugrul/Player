@@ -1586,9 +1586,6 @@ public class PlayerActivity extends Activity {
     private class PlayerListener implements Player.Listener {
         @Override
         public void onTracksChanged(Tracks tracks) {
-            if (mPrefs != null && (mPrefs.subtitleTrackId != null || mPrefs.audioTrackId != null)) {
-                setSelectedTracks(mPrefs.subtitleTrackId, mPrefs.audioTrackId);
-            }
         }
 
         @Override
@@ -1907,9 +1904,19 @@ public class PlayerActivity extends Activity {
             if (trackSelector != null) {
                 trackSelector.setParameters(trackSelector.buildUponParameters().setDisabledTextTrackSelectionFlags(C.SELECTION_FLAG_DEFAULT | C.SELECTION_FLAG_FORCED));
             }
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
             builder.clearOverridesOfType(C.TRACK_TYPE_TEXT);
-        } else if (subtitleGroup != null) {
-            builder.addOverride(new TrackSelectionOverride(subtitleGroup, tracks));
+        } else {
+            if (trackSelector != null) {
+                trackSelector.setParameters(trackSelector.buildUponParameters().setDisabledTextTrackSelectionFlags(0));
+            }
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false);
+            builder.clearOverridesOfType(C.TRACK_TYPE_TEXT);
+            if (subtitleGroup != null) {
+                builder.addOverride(new TrackSelectionOverride(subtitleGroup, tracks));
+            } else if (subtitleId != null && !subtitleId.isEmpty()) {
+                builder.setPreferredTextLanguage(subtitleId);
+            }
         }
 
         if (audioGroup != null) {
