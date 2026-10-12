@@ -89,6 +89,9 @@ import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.RenderersFactory;
 import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.extractor.DefaultExtractorsFactory;
@@ -1343,9 +1346,23 @@ public class PlayerActivity extends Activity {
                 .setTsExtractorTimestampSearchBytes(1500 * TsExtractor.TS_PACKET_SIZE)
                 .setSubtitleParserFactory(subtitleParserFactory);
 
+        final boolean mapDV7ToHevc = mPrefs.mapDV7ToHevc || !Utils.isDolbyVisionProfile7Supported();
+        // The bundled ExoPlayer only maps DV7 to HEVC on displays without Dolby Vision support,
+        // so offer HEVC decoders as a last resort after the Dolby Vision ones.
+        MediaCodecSelector mediaCodecSelector = (mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+            List<MediaCodecInfo> decoderInfos = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder);
+            if (!mapDV7ToHevc || !MimeTypes.VIDEO_DOLBY_VISION.equals(mimeType)) {
+                return decoderInfos;
+            }
+            List<MediaCodecInfo> withHevc = new ArrayList<>(decoderInfos);
+            withHevc.addAll(MediaCodecUtil.getDecoderInfos(MimeTypes.VIDEO_H265, requiresSecureDecoder, requiresTunnelingDecoder));
+            return withHevc;
+        };
+
         @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this)
                 .setExtensionRendererMode(mPrefs.decoderPriority)
-                .setMapDV7ToHevc(mPrefs.mapDV7ToHevc || !Utils.isDolbyVisionProfile7Supported())
+                .setMediaCodecSelector(mediaCodecSelector)
+                .setMapDV7ToHevc(mapDV7ToHevc)
                 .setEnableDecoderFallback(true);
 
         MediaTransferTracker transferTracker = new MediaTransferTracker();
