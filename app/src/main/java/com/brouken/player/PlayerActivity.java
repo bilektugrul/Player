@@ -1345,7 +1345,7 @@ public class PlayerActivity extends Activity {
 
         @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this)
                 .setExtensionRendererMode(mPrefs.decoderPriority)
-                .setMapDV7ToHevc(mPrefs.mapDV7ToHevc)
+                .setMapDV7ToHevc(mPrefs.mapDV7ToHevc || !Utils.isDolbyVisionProfile7Supported())
                 .setEnableDecoderFallback(true);
 
         MediaTransferTracker transferTracker = new MediaTransferTracker();

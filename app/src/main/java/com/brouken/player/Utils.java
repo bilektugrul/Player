@@ -19,6 +19,8 @@ import android.content.res.Configuration;
 import android.content.res.Resources;
 import android.database.Cursor;
 import android.media.AudioManager;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.media.MediaExtractor;
 import android.media.MediaFormat;
 import android.media.MediaScannerConnection;
@@ -874,6 +876,29 @@ public class Utils {
             mediaExtractor.release();
         }
         return frameRate;
+    }
+
+    public static boolean isDolbyVisionProfile7Supported() {
+        try {
+            for (MediaCodecInfo codecInfo : new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
+                if (codecInfo.isEncoder()) {
+                    continue;
+                }
+                for (String type : codecInfo.getSupportedTypes()) {
+                    if (!MimeTypes.VIDEO_DOLBY_VISION.equalsIgnoreCase(type)) {
+                        continue;
+                    }
+                    for (MediaCodecInfo.CodecProfileLevel profileLevel : codecInfo.getCapabilitiesForType(type).profileLevels) {
+                        if (profileLevel.profile == MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheDtb) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, e);
+        }
+        return false;
     }
 
     public static boolean switchFrameRate(final PlayerActivity activity, final Uri uri, final boolean play) {
