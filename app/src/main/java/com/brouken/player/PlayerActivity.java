@@ -73,6 +73,7 @@ import androidx.core.content.ContextCompat;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
+import androidx.media3.common.ColorInfo;
 import androidx.media3.common.Format;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
@@ -724,7 +725,8 @@ public class PlayerActivity extends Activity {
                 }
 
                 // https://developer.android.com/training/system-ui/immersive
-                Utils.toggleSystemUi(PlayerActivity.this, playerView, visibility == View.VISIBLE);
+                // Showing system bars over HDR video forces client composition, which stalls the MediaTek MDP for seconds
+                Utils.toggleSystemUi(PlayerActivity.this, playerView, visibility == View.VISIBLE && !isHdrVideo());
                 if (visibility == View.VISIBLE) {
                     // Because when using dpad controls, focus resets to first item in bottom controls bar
                     findViewById(R.id.exo_play_pause).requestFocus();
@@ -1604,6 +1606,13 @@ public class PlayerActivity extends Activity {
     private class PlayerListener implements Player.Listener {
         @Override
         public void onTracksChanged(Tracks tracks) {
+        }
+
+        @Override
+        public void onRenderedFirstFrame() {
+            if (isHdrVideo()) {
+                Utils.toggleSystemUi(PlayerActivity.this, playerView, false);
+            }
         }
 
         @Override
@@ -2627,5 +2636,14 @@ public class PlayerActivity extends Activity {
         } else {
             Toast.makeText(this, "Player not initialized", Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private boolean isHdrVideo() {
+        if (player == null) {
+            return false;
+        }
+        Format format = player.getVideoFormat();
+        return format != null && (ColorInfo.isTransferHdr(format.colorInfo)
+                || MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType));
     }
 }
