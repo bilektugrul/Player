@@ -1372,7 +1372,8 @@ public class PlayerActivity extends Activity {
         DefaultMediaSourceFactory mediaSourceFactory = new DefaultMediaSourceFactory(dataSourceFactory, extractorsFactory)
                 .setSubtitleParserFactory(subtitleParserFactory);
 
-        int targetBufferBytes = mPrefs.maxRamMb * 1024 * 1024;
+        long heapBudgetBytes = Runtime.getRuntime().maxMemory() * 3 / 5;
+        int targetBufferBytes = (int) Math.min(mPrefs.maxRamMb * 1024L * 1024L, heapBudgetBytes);
         int backBufferMs = Math.max(1, mPrefs.backBufferSec) * 1000;
         int forwardBufferMs = Math.max(1, mPrefs.forwardBufferSec) * 1000;
 
@@ -1382,7 +1383,7 @@ public class PlayerActivity extends Activity {
                 .setBackBuffer(backBufferMs, true)
                 .setBufferDurationsMs(forwardBufferMs, forwardBufferMs, Math.min(1500, forwardBufferMs), Math.min(3000, forwardBufferMs))
                 .setTargetBufferBytes(targetBufferBytes)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
 
         ExoPlayer.Builder playerBuilder = new ExoPlayer.Builder(this, renderersFactory)
