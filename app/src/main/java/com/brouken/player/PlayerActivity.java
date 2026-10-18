@@ -1569,13 +1569,16 @@ public class PlayerActivity extends Activity {
                 if (player.isCurrentMediaItemSeekable()) {
                     mPrefs.updatePosition(player.getCurrentPosition());
                 }
-                final String subtitleTrackId = getSelectedTrack(C.TRACK_TYPE_TEXT);
-                mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
+                final boolean tracksKnown = !player.getCurrentTracks().isEmpty();
+                final String subtitleTrackId = tracksKnown ? getSelectedTrack(C.TRACK_TYPE_TEXT) : mPrefs.subtitleTrackId;
+                mPrefs.updateMeta(tracksKnown ? getSelectedTrack(C.TRACK_TYPE_AUDIO) : mPrefs.audioTrackId,
                         subtitleTrackId,
                         playerView.getResizeMode(),
                         playerView.getVideoSurfaceView().getScaleX(),
                         player.getPlaybackParameters().speed);
-                mPrefs.updateMediaSubtitleTrackId(subtitleTrackId);
+                if (tracksKnown) {
+                    mPrefs.updateMediaSubtitleTrackId(subtitleTrackId);
+                }
             }
         }
     }
