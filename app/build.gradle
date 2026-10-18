@@ -2,6 +2,12 @@ plugins {
     id 'com.android.application'
 }
 
+def localProperties = new Properties()
+def localPropertiesFile = rootProject.file("local.properties")
+if (localPropertiesFile.exists()) {
+    localPropertiesFile.withInputStream { localProperties.load(it) }
+}
+
 android {
     namespace 'com.brouken.player'
     compileSdk = 36
@@ -9,7 +15,7 @@ android {
 
     signingConfigs {
         debug {
-            storeFile = rootProject.file("debug.keystore")
+            storeFile = localProperties.getProperty("debug.keystore") ? file(localProperties.getProperty("debug.keystore")) : rootProject.file("debug.keystore")
             storePassword = "android"
             keyAlias = "androiddebugkey"
             keyPassword = "android"
