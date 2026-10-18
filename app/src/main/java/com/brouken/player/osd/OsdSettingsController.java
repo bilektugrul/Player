@@ -67,8 +67,14 @@ public class OsdSettingsController {
 
     public void showSubtitleSettings() {
         int margin = playerActivity.getResources().getDimensionPixelSize(R.dimen.osd_settings_margin);
-        TextView titleTextView = osdSettingsWindow.getContentView().findViewById(android.R.id.text1);
+        View contentView = osdSettingsWindow.getContentView();
+        TextView titleTextView = contentView.findViewById(android.R.id.text1);
         titleTextView.setText(R.string.osd_subtitle_title);
+        int maxHeight = playerActivity.playerView.getHeight() - 2 * margin;
+        contentView.measure(View.MeasureSpec.makeMeasureSpec(playerActivity.playerView.getWidth(), View.MeasureSpec.AT_MOST),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        osdSettingsWindow.setHeight(maxHeight > 0 && contentView.getMeasuredHeight() > maxHeight
+                ? maxHeight : FrameLayout.LayoutParams.WRAP_CONTENT);
         osdSettingsWindow.showAtLocation(playerActivity.playerView, Gravity.END | Gravity.TOP, margin, margin);
 
         // Without delaying hide, controller's UI reappears when

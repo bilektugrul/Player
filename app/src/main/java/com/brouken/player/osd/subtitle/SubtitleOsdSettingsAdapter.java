@@ -22,6 +22,8 @@ import java.util.ArrayList;
 
 public class SubtitleOsdSettingsAdapter extends OsdSettingsAdapter {
 
+    private static final int POSITION_ITEM_INDEX = 2;
+
     private final Listener listener;
 
     public SubtitleOsdSettingsAdapter(@NonNull Context context, @NonNull Listener listener) {
@@ -34,20 +36,20 @@ public class SubtitleOsdSettingsAdapter extends OsdSettingsAdapter {
     }
 
     public void setSubtitlePosition(int subtitlePosition) {
-        this.items[1] = createPositionItem(subtitlePosition);
-        notifyItemChanged(1);
+        this.items[POSITION_ITEM_INDEX] = createPositionItem(subtitlePosition);
+        notifyItemChanged(POSITION_ITEM_INDEX);
     }
 
     private OsdSettingsItem[] createSubtitleSettingsArray(int subtitlePosition, int subtitleDelay, int size, SubtitleEdgeType edgeType, SubtitleTypeface typeface, boolean embeddedStyles) {
         return new OsdSettingsItem[]{
                 createDownloadSubtitlesItem(),
+                createCaptioningPreferenceItem(),
                 createPositionItem(subtitlePosition),
                 createDelayItem(subtitleDelay),
                 createSizeItem(size),
                 createEdgeTypeItem(edgeType),
                 createTypefaceItem(typeface),
-                createEmbeddedStylesItem(embeddedStyles),
-                createCaptioningPreferenceItem()
+                createEmbeddedStylesItem(embeddedStyles)
         };
     }
 
