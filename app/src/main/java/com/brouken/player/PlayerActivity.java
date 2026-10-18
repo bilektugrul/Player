@@ -1409,7 +1409,7 @@ public class PlayerActivity extends Activity {
                     defaultHttpDataSourceFactory.setDefaultRequestProperties(headers);
                 }
                 DefaultMediaSourceFactory networkMediaSourceFactory =
-                        new DefaultMediaSourceFactory(defaultHttpDataSourceFactory, extractorsFactory)
+                        new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, defaultHttpDataSourceFactory), extractorsFactory)
                                 .setSubtitleParserFactory(subtitleParserFactory);
                 playerBuilder.setMediaSourceFactory(networkMediaSourceFactory);
             }
