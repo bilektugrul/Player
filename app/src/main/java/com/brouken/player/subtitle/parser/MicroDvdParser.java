@@ -137,7 +137,13 @@ public final class MicroDvdParser implements SubtitleParser {
             while ((line = reader.readLine()) != null) {
                 line = line.trim();
                 if (line.isEmpty()) continue;
-                ParsedCue parsedCue = parseCueLine(line);
+                ParsedCue parsedCue;
+                try {
+                    parsedCue = parseCueLine(line);
+                } catch (RuntimeException e) {
+                    Log.w(TAG, "Skipping malformed line: " + line, e);
+                    continue;
+                }
                 if (parsedCue == null) continue;
                 CuesWithTiming cuesWithTiming = parsedCue.toCuesWithTiming();
                 if (outputOptions.startTimeUs == C.TIME_UNSET || parsedCue.endTimeUs >= outputOptions.startTimeUs) {
@@ -164,8 +170,11 @@ public final class MicroDvdParser implements SubtitleParser {
 
         if (!match.matches()) return null;
 
-        long startFrame = Long.parseLong(match.group(1));
-        long endFrame = Long.parseLong(match.group(2));
+        Long parsedStartFrame = parseLongOrNull(match.group(1));
+        Long parsedEndFrame = parseLongOrNull(match.group(2));
+        if (parsedStartFrame == null || parsedEndFrame == null) return null;
+        long startFrame = parsedStartFrame;
+        long endFrame = parsedEndFrame;
 
         String rawText = match.group(3);
         if (isFrameRateHeader(startFrame, endFrame, rawText)) {
@@ -205,7 +214,7 @@ public final class MicroDvdParser implements SubtitleParser {
     }
 
     private long frameToTimeUs(long frame) {
-        long safeFrame = Math.max(frame, 0);
+        long safeFrame = Math.min(Math.max(frame, 0), Integer.MAX_VALUE);
         double frameRate = resolvedFrameRate();
         if (frameRate == DEFAULT_FRAME_RATE) {
             return (safeFrame * 1_000_000L * 1001L) / 24_000L;
@@ -232,7 +241,7 @@ public final class MicroDvdParser implements SubtitleParser {
             headerFrameRate = DEFAULT_FRAME_RATE;
         } else {
             double parsed = parseDoubleOrZero(trimmedText);
-            if (parsed > 0) headerFrameRate = parsed;
+            if (parsed > 0 && !Double.isInfinite(parsed)) headerFrameRate = parsed;
         }
     }
 
