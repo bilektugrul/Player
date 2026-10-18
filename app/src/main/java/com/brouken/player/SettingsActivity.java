@@ -248,6 +248,12 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         @Override
+        public void onDestroyView() {
+            recyclerView = null;
+            super.onDestroyView();
+        }
+
+        @Override
         public void onResume() {
             super.onResume();
             if (pendingCustomFontFallbackPermission) {

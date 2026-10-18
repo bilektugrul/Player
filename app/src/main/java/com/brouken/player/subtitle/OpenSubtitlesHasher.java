@@ -39,8 +39,10 @@ public class OpenSubtitlesHasher {
                     }
                 }
             } else if (ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
-                ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(uri, "r");
-                if (pfd != null) {
+                try (ParcelFileDescriptor pfd = context.getContentResolver().openFileDescriptor(uri, "r")) {
+                    if (pfd == null) {
+                        return null;
+                    }
                     try (FileInputStream fis = new FileInputStream(pfd.getFileDescriptor());
                          FileChannel channel = fis.getChannel()) {
                         long size = channel.size();

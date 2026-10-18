@@ -882,6 +882,13 @@ public class PlayerActivity extends Activity {
             performanceStatsDialog.dismiss();
             performanceStatsDialog = null;
         }
+        if (snackbar != null && snackbar.getContext() == this) {
+            snackbar = null;
+        }
+        if (player == null && loudnessEnhancer != null) {
+            loudnessEnhancer.release();
+            loudnessEnhancer = null;
+        }
         mPrefs.mSharedPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener);
     }
 
@@ -1528,14 +1535,7 @@ public class PlayerActivity extends Activity {
             }
             player.setMediaItem(mediaItemBuilder.build(), mPrefs.getPosition());
 
-            try {
-                if (loudnessEnhancer != null) {
-                    loudnessEnhancer.release();
-                }
-                loudnessEnhancer = new LoudnessEnhancer(player.getAudioSessionId());
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+            createLoudnessEnhancer(player.getAudioSessionId());
 
             notifyAudioSessionUpdate(true);
 
@@ -1617,6 +1617,19 @@ public class PlayerActivity extends Activity {
         releasePlayer(true);
     }
 
+    private void createLoudnessEnhancer(int audioSessionId) {
+        try {
+            if (loudnessEnhancer != null) {
+                loudnessEnhancer.release();
+            }
+            loudnessEnhancer = new LoudnessEnhancer(audioSessionId);
+            loudnessEnhancer.setTargetGain(boostLevel * 200);
+            loudnessEnhancer.setEnabled(boostLevel > 0);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
     void stopWaitingForDisplayChange() {
         play = false;
         if (displayManager != null && displayListener != null) {
@@ -1669,14 +1682,7 @@ public class PlayerActivity extends Activity {
 
         @Override
         public void onAudioSessionIdChanged(int audioSessionId) {
-            try {
-                if (loudnessEnhancer != null) {
-                    loudnessEnhancer.release();
-                }
-                loudnessEnhancer = new LoudnessEnhancer(audioSessionId);
-            } catch (Exception e) {
-                e.printStackTrace();
-            }
+            createLoudnessEnhancer(audioSessionId);
             notifyAudioSessionUpdate(true);
         }
 
