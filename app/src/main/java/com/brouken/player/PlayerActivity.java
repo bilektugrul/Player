@@ -232,6 +232,7 @@ public class PlayerActivity extends Activity {
     DisplayManager.DisplayListener displayListener;
     SubtitleFinder subtitleFinder;
     private String pendingSubtitleTrackId;
+    private PerformanceStatsDialog performanceStatsDialog;
 
     Runnable barsHider = () -> {
         if (playerView != null && !controllerVisible) {
@@ -832,6 +833,9 @@ public class PlayerActivity extends Activity {
         initializePlayer();
         updateButtonRotation();
         bufferHandler.post(bufferRunnable);
+        if (performanceStatsDialog != null) {
+            performanceStatsDialog.resumeUpdates();
+        }
     }
 
     @Override
@@ -855,6 +859,9 @@ public class PlayerActivity extends Activity {
         alive = false;
 
         bufferHandler.removeCallbacks(bufferRunnable);
+        if (performanceStatsDialog != null) {
+            performanceStatsDialog.pauseUpdates();
+        }
 
         if (Build.VERSION.SDK_INT >= 31) {
             playerView.removeCallbacks(barsHider);
@@ -866,6 +873,10 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (performanceStatsDialog != null) {
+            performanceStatsDialog.dismiss();
+            performanceStatsDialog = null;
+        }
         mPrefs.mSharedPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener);
     }
 
@@ -2661,7 +2672,11 @@ public class PlayerActivity extends Activity {
 
     public void showPerformanceStatsDialog() {
         if (player != null) {
-            new PerformanceStatsDialog(this, player).show();
+            if (performanceStatsDialog != null) {
+                performanceStatsDialog.dismiss();
+            }
+            performanceStatsDialog = new PerformanceStatsDialog(this);
+            performanceStatsDialog.show();
         } else {
             Toast.makeText(this, "Player not initialized", Toast.LENGTH_SHORT).show();
         }

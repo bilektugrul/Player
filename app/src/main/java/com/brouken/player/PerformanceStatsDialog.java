@@ -1,6 +1,5 @@
 package com.brouken.player;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -39,8 +38,7 @@ import java.util.Locale;
 
 public class PerformanceStatsDialog {
 
-    private final Activity activity;
-    private final ExoPlayer player;
+    private final PlayerActivity activity;
     private AlertDialog dialog;
     private Handler handler;
     private Runnable updateRunnable;
@@ -79,9 +77,11 @@ public class PerformanceStatsDialog {
 
     private double lastLiveBitrateMbps = 0.0;
 
-    public PerformanceStatsDialog(Activity activity, ExoPlayer player) {
+    private Uri fileSizeUri;
+    private long fileSize = -1;
+
+    public PerformanceStatsDialog(PlayerActivity activity) {
         this.activity = activity;
-        this.player = player;
         this.handler = new Handler(Looper.getMainLooper());
     }
 
@@ -135,10 +135,38 @@ public class PerformanceStatsDialog {
         startUpdates();
     }
 
-    private void dismiss() {
+    public void dismiss() {
+        stopUpdates();
         if (dialog != null && dialog.isShowing()) {
             dialog.dismiss();
         }
+    }
+
+    public void pauseUpdates() {
+        stopUpdates();
+    }
+
+    public void resumeUpdates() {
+        if (dialog != null && dialog.isShowing()) {
+            stopUpdates();
+            startUpdates();
+        }
+    }
+
+    private long getCachedMediaFileSize(Uri uri) {
+        if (uri != null && !uri.equals(fileSizeUri)) {
+            fileSizeUri = uri;
+            fileSize = -1;
+            new Thread(() -> {
+                long size = getMediaFileSize(uri);
+                handler.post(() -> {
+                    if (uri.equals(fileSizeUri)) {
+                        fileSize = size;
+                    }
+                });
+            }).start();
+        }
+        return fileSize;
     }
 
     private long getProcessDiskReadBytes() {
@@ -224,9 +252,10 @@ public class PerformanceStatsDialog {
     }
 
     private void updateStats() {
+        ExoPlayer player = PlayerActivity.player;
         if (player == null) return;
 
-        Prefs prefs = new Prefs(activity);
+        Prefs prefs = activity.mPrefs;
 
         // Network & Disk Stats
         long now = SystemClock.elapsedRealtime();
@@ -300,7 +329,7 @@ public class PerformanceStatsDialog {
             }
             textVideoResolution.setText("Resolution: " + resStr);
 
-            long fileSize = getMediaFileSize(prefs.mediaUri);
+            long fileSize = getCachedMediaFileSize(prefs.mediaUri);
             long durationMs = player.getDuration();
 
             if (format.bitrate > 0) {
