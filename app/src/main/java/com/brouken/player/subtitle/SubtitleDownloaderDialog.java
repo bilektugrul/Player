@@ -67,6 +67,8 @@ public class SubtitleDownloaderDialog {
     private Button btnLanguages;
     private Button btnDownloadAll;
     private Button btnToggleLogs;
+    private Button btnFilterAll;
+    private Button btnFilterDownloaded;
     private ProgressBar progressBar;
     private TextView textEmpty;
     private RecyclerView recyclerResults;
@@ -78,6 +80,7 @@ public class SubtitleDownloaderDialog {
     private final List<String> currentLogs = new ArrayList<>();
     private int previousOrientation;
     private volatile boolean isBatchDownloading = false;
+    private boolean showDownloadedOnly = false;
 
     public SubtitleDownloaderDialog(@NonNull PlayerActivity activity, Uri videoUri, Listener listener) {
         this.activity = activity;
@@ -127,6 +130,9 @@ public class SubtitleDownloaderDialog {
         btnLanguages = dialogView.findViewById(R.id.btn_languages);
         btnDownloadAll = dialogView.findViewById(R.id.btn_download_all);
         btnToggleLogs = dialogView.findViewById(R.id.btn_toggle_logs);
+        btnFilterAll = dialogView.findViewById(R.id.btn_filter_all);
+        btnFilterDownloaded = dialogView.findViewById(R.id.btn_filter_downloaded);
+        Button btnLibrary = dialogView.findViewById(R.id.btn_library);
         progressBar = dialogView.findViewById(R.id.progress_bar);
         textEmpty = dialogView.findViewById(R.id.text_empty);
         recyclerResults = dialogView.findViewById(R.id.recycler_results);
@@ -154,6 +160,15 @@ public class SubtitleDownloaderDialog {
         btnSearch.setOnClickListener(v -> performSearch());
         btnLanguages.setOnClickListener(v -> showLanguageSelectionDialog());
         btnDownloadAll.setOnClickListener(v -> downloadAllSubtitles());
+        btnFilterAll.setOnClickListener(v -> setShowDownloadedOnly(false));
+        btnFilterDownloaded.setOnClickListener(v -> setShowDownloadedOnly(true));
+        btnLibrary.setOnClickListener(v -> new SubtitleLibraryDialog(activity, videoUri, listener, () -> {
+            for (OpenSubtitlesService.SubtitleItem item : adapter.getAllItems()) {
+                item.downloaded = false;
+            }
+            adapter.applyFilter();
+        }).show());
+        updateFilterButtons();
         btnToggleLogs.setOnClickListener(v -> {
             if (scrollLogs.getVisibility() == View.VISIBLE) {
                 scrollLogs.setVisibility(View.GONE);
@@ -229,6 +244,32 @@ public class SubtitleDownloaderDialog {
             return filename.replaceAll("[._-]", " ").trim();
         }
         return "";
+    }
+
+    private void setShowDownloadedOnly(boolean downloadedOnly) {
+        showDownloadedOnly = downloadedOnly;
+        updateFilterButtons();
+        adapter.applyFilter();
+    }
+
+    private void updateFilterButtons() {
+        btnFilterAll.setTextColor(showDownloadedOnly ? 0xFF8090A0 : 0xFFFFFFFF);
+        btnFilterAll.setBackgroundColor(showDownloadedOnly ? 0xFF1C2430 : 0xFF2E3B4E);
+        btnFilterDownloaded.setTextColor(showDownloadedOnly ? 0xFFFFFFFF : 0xFF8090A0);
+        btnFilterDownloaded.setBackgroundColor(showDownloadedOnly ? 0xFF2E3B4E : 0xFF1C2430);
+    }
+
+    private boolean isDownloaded(OpenSubtitlesService.SubtitleItem item) {
+        java.io.File localFile = OpenSubtitlesService.getSubtitleFile(activity, videoUri, item);
+        boolean fileExists = localFile != null && localFile.exists() && localFile.length() > 0;
+        boolean isIdTracked = activity.mPrefs != null && activity.mPrefs.isSubtitleDownloaded(item.id);
+
+        if (isIdTracked && !fileExists) {
+            activity.mPrefs.removeDownloadedSubtitle(item.id);
+            isIdTracked = false;
+        }
+
+        return item.downloaded || (isIdTracked && fileExists);
     }
 
     private void updateLanguagesButtonText() {
@@ -333,7 +374,15 @@ public class SubtitleDownloaderDialog {
             return;
         }
 
-        List<OpenSubtitlesService.SubtitleItem> allItems = new ArrayList<>(adapter.getItems());
+        List<OpenSubtitlesService.SubtitleItem> allItems = new ArrayList<>();
+        for (OpenSubtitlesService.SubtitleItem item : adapter.getAllItems()) {
+            if (!isDownloaded(item)) {
+                allItems.add(item);
+            }
+        }
+        if (allItems.isEmpty()) {
+            return;
+        }
         isBatchDownloading = true;
         btnDownloadAll.setText("⏹️ Stop");
         btnDownloadAll.setTextColor(0xFFFF5252);
@@ -350,7 +399,6 @@ public class SubtitleDownloaderDialog {
                 OpenSubtitlesService.SubtitleItem item = allItems.get(i);
                 int currentIdx = i + 1;
                 int total = allItems.size();
-                int positionInAdapter = i;
 
                 activity.runOnUiThread(() -> {
                     if (isBatchDownloading) {
@@ -368,7 +416,7 @@ public class SubtitleDownloaderDialog {
                             activity.mPrefs.addDownloadedSubtitle(item.id);
                             activity.mPrefs.addMediaSubtitle(videoUri, subtitleUri);
                             updateLogDisplay(logs);
-                            adapter.notifyItemChanged(positionInAdapter);
+                            adapter.applyFilter();
                         });
                         latch.countDown();
                     }
@@ -411,15 +459,36 @@ public class SubtitleDownloaderDialog {
 
     private class SubtitleResultAdapter extends RecyclerView.Adapter<SubtitleResultAdapter.ViewHolder> {
 
+        private List<OpenSubtitlesService.SubtitleItem> allItems = new ArrayList<>();
         private List<OpenSubtitlesService.SubtitleItem> items = new ArrayList<>();
 
         public void setItems(List<OpenSubtitlesService.SubtitleItem> items) {
-            this.items = items;
-            notifyDataSetChanged();
+            this.allItems = items;
+            applyFilter();
         }
 
-        public List<OpenSubtitlesService.SubtitleItem> getItems() {
-            return items;
+        public List<OpenSubtitlesService.SubtitleItem> getAllItems() {
+            return allItems;
+        }
+
+        public void applyFilter() {
+            if (showDownloadedOnly) {
+                items = new ArrayList<>();
+                for (OpenSubtitlesService.SubtitleItem item : allItems) {
+                    if (isDownloaded(item)) {
+                        items.add(item);
+                    }
+                }
+            } else {
+                items = allItems;
+            }
+            notifyDataSetChanged();
+            if (showDownloadedOnly && items.isEmpty() && !allItems.isEmpty()) {
+                textEmpty.setText("None of these results are downloaded yet.");
+                textEmpty.setVisibility(View.VISIBLE);
+            } else if (!allItems.isEmpty()) {
+                textEmpty.setVisibility(View.GONE);
+            }
         }
 
         @NonNull
@@ -442,19 +511,9 @@ public class SubtitleDownloaderDialog {
             holder.textInfo.setText(info);
 
             java.io.File localFile = OpenSubtitlesService.getSubtitleFile(activity, videoUri, item);
-            boolean fileExists = localFile != null && localFile.exists() && localFile.length() > 0;
-            boolean isIdTracked = activity.mPrefs != null && activity.mPrefs.isSubtitleDownloaded(item.id);
-
-            if (isIdTracked && !fileExists) {
-                activity.mPrefs.removeDownloadedSubtitle(item.id);
-                isIdTracked = false;
-            }
-
-            boolean isDownloaded = item.downloaded || (isIdTracked && fileExists);
-
-            if (isDownloaded) {
+            if (isDownloaded(item)) {
                 item.downloaded = true;
-                if (activity.mPrefs != null) {
+                if (activity.mPrefs != null && !activity.mPrefs.isSubtitleDownloaded(item.id)) {
                     activity.mPrefs.addDownloadedSubtitle(item.id);
                 }
                 if (holder.cardContainer != null) {
@@ -473,7 +532,7 @@ public class SubtitleDownloaderDialog {
                         activity.mPrefs.removeMediaSubtitle(videoUri, Uri.fromFile(localFile));
                     }
                     OpenSubtitlesService.deleteSubtitleFile(activity, videoUri, item);
-                    notifyDataSetChanged();
+                    applyFilter();
                 });
             } else {
                 if (holder.cardContainer != null) {
@@ -539,7 +598,7 @@ public class SubtitleDownloaderDialog {
                     progressBar.setVisibility(View.GONE);
                     updateLogDisplay(logs);
                     if (adapter != null) {
-                        adapter.notifyDataSetChanged();
+                        adapter.applyFilter();
                     }
                     if (listener != null) {
                         listener.onSubtitleDownloaded(subtitleUri);
