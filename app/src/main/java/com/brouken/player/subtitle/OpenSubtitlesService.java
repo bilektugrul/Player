@@ -558,7 +558,10 @@ public class OpenSubtitlesService {
         }
 
         String rawTitle = item.title != null && !item.title.trim().isEmpty() ? item.title.trim() : "subtitle";
-        String ext = item.format != null && !item.format.isEmpty() ? item.format : "srt";
+        String ext = item.format != null ? item.format.replaceAll("[^a-zA-Z0-9]", "") : "";
+        if (ext.isEmpty()) {
+            ext = "srt";
+        }
 
         String baseTitle = rawTitle;
         if (baseTitle.toLowerCase().endsWith("." + ext.toLowerCase())) {
