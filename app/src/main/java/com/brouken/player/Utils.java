@@ -589,6 +589,7 @@ public class Utils {
     }
 
     static void playIfCan(final PlayerActivity activity, boolean play) {
+        activity.stopWaitingForDisplayChange();
         if (play) {
             if (PlayerActivity.player != null)
                 PlayerActivity.player.play();

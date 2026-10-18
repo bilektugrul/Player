@@ -1617,10 +1617,18 @@ public class PlayerActivity extends Activity {
         releasePlayer(true);
     }
 
+    void stopWaitingForDisplayChange() {
+        play = false;
+        if (displayManager != null && displayListener != null) {
+            displayManager.unregisterDisplayListener(displayListener);
+        }
+    }
+
     public void releasePlayer(boolean save) {
         if (save) {
             savePlayer();
         }
+        stopWaitingForDisplayChange();
 
         if (player != null) {
             notifyAudioSessionUpdate(false);
