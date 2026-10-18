@@ -363,6 +363,9 @@ public class SubtitleDownloaderDialog {
                     public void onSuccess(Uri subtitleUri, List<String> logs) {
                         downloadedUris.add(subtitleUri);
                         activity.runOnUiThread(() -> {
+                            item.downloaded = true;
+                            activity.mPrefs.addDownloadedSubtitle(item.id);
+                            activity.mPrefs.addMediaSubtitle(videoUri, subtitleUri);
                             updateLogDisplay(logs);
                             adapter.notifyItemChanged(positionInAdapter);
                         });
@@ -391,13 +394,12 @@ public class SubtitleDownloaderDialog {
             }
 
             activity.runOnUiThread(() -> {
-                boolean wasDownloading = isBatchDownloading;
                 isBatchDownloading = false;
                 progressBar.setVisibility(View.GONE);
                 btnDownloadAll.setText("⬇️ Download All");
                 btnDownloadAll.setTextColor(0xFF81C784);
 
-                if (wasDownloading && !downloadedUris.isEmpty()) {
+                if (!downloadedUris.isEmpty()) {
                     if (listener != null) {
                         listener.onSubtitleDownloaded(downloadedUris.get(0));
                     }
@@ -467,6 +469,7 @@ public class SubtitleDownloaderDialog {
                     item.downloaded = false;
                     if (activity.mPrefs != null) {
                         activity.mPrefs.removeDownloadedSubtitle(item.id);
+                        activity.mPrefs.removeMediaSubtitle(videoUri, Uri.fromFile(localFile));
                     }
                     OpenSubtitlesService.deleteSubtitleFile(activity, videoUri, item);
                     notifyDataSetChanged();
@@ -530,6 +533,7 @@ public class SubtitleDownloaderDialog {
                     item.downloaded = true;
                     if (activity.mPrefs != null) {
                         activity.mPrefs.addDownloadedSubtitle(item.id);
+                        activity.mPrefs.addMediaSubtitle(videoUri, subtitleUri);
                     }
                     progressBar.setVisibility(View.GONE);
                     updateLogDisplay(logs);

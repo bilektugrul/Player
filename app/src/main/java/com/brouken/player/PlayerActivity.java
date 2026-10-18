@@ -121,7 +121,6 @@ import com.google.android.material.snackbar.Snackbar;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -232,6 +231,7 @@ public class PlayerActivity extends Activity {
     DisplayManager displayManager;
     DisplayManager.DisplayListener displayListener;
     SubtitleFinder subtitleFinder;
+    private String pendingSubtitleTrackId;
 
     Runnable barsHider = () -> {
         if (playerView != null && !controllerVisible) {
@@ -1488,9 +1488,13 @@ public class PlayerActivity extends Activity {
             }
             if (apiAccess && apiSubs.size() > 0) {
                 mediaItemBuilder.setSubtitleConfigurations(apiSubs);
-            } else if (mPrefs.subtitleUri != null && Utils.fileExists(this, mPrefs.subtitleUri)) {
-                MediaItem.SubtitleConfiguration subtitle = SubtitleUtils.buildSubtitle(this, mPrefs.subtitleUri, null, true);
-                mediaItemBuilder.setSubtitleConfigurations(Collections.singletonList(subtitle));
+            } else {
+                List<MediaItem.SubtitleConfiguration> subtitles = new ArrayList<>();
+                if (mPrefs.subtitleUri != null && Utils.fileExists(this, mPrefs.subtitleUri)) {
+                    subtitles.add(SubtitleUtils.buildSubtitle(this, mPrefs.subtitleUri, null, true));
+                }
+                addMediaSubtitles(subtitles);
+                mediaItemBuilder.setSubtitleConfigurations(subtitles);
             }
             player.setMediaItem(mediaItemBuilder.build(), mPrefs.getPosition());
 
@@ -1565,11 +1569,13 @@ public class PlayerActivity extends Activity {
                 if (player.isCurrentMediaItemSeekable()) {
                     mPrefs.updatePosition(player.getCurrentPosition());
                 }
+                final String subtitleTrackId = getSelectedTrack(C.TRACK_TYPE_TEXT);
                 mPrefs.updateMeta(getSelectedTrack(C.TRACK_TYPE_AUDIO),
-                        getSelectedTrack(C.TRACK_TYPE_TEXT),
+                        subtitleTrackId,
                         playerView.getResizeMode(),
                         playerView.getVideoSurfaceView().getScaleX(),
                         player.getPlaybackParameters().speed);
+                mPrefs.updateMediaSubtitleTrackId(subtitleTrackId);
             }
         }
     }
@@ -1606,6 +1612,11 @@ public class PlayerActivity extends Activity {
     private class PlayerListener implements Player.Listener {
         @Override
         public void onTracksChanged(Tracks tracks) {
+            if (pendingSubtitleTrackId != null && getTrackGroupFromFormatId(C.TRACK_TYPE_TEXT, pendingSubtitleTrackId) != null) {
+                final String subtitleTrackId = pendingSubtitleTrackId;
+                pendingSubtitleTrackId = null;
+                setSelectedTracks(subtitleTrackId, null);
+            }
         }
 
         @Override
@@ -2611,23 +2622,38 @@ public class PlayerActivity extends Activity {
             return;
         }
         com.brouken.player.subtitle.SubtitleDownloaderDialog dialog = new com.brouken.player.subtitle.SubtitleDownloaderDialog(this, mPrefs.mediaUri, subtitleUri -> {
-            mPrefs.updateSubtitle(subtitleUri);
             if (player != null) {
                 MediaItem mediaItem = player.getCurrentMediaItem();
                 if (mediaItem != null) {
-                    MediaItem.SubtitleConfiguration subtitle = SubtitleUtils.buildSubtitle(this, subtitleUri, null, true);
                     List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
-                    if (mediaItem.localConfiguration != null && mediaItem.localConfiguration.subtitleConfigurations != null) {
+                    if (mediaItem.localConfiguration != null) {
                         configs.addAll(mediaItem.localConfiguration.subtitleConfigurations);
                     }
-                    configs.add(subtitle);
+                    addMediaSubtitles(configs);
                     mediaItem = mediaItem.buildUpon().setSubtitleConfigurations(configs).build();
+                    pendingSubtitleTrackId = subtitleUri.toString();
                     player.setMediaItem(mediaItem, false);
-                    setSelectedTracks(subtitle.id, null);
                 }
             }
         });
         dialog.show();
+    }
+
+    private void addMediaSubtitles(List<MediaItem.SubtitleConfiguration> subtitles) {
+        for (Uri uri : mPrefs.getMediaSubtitles(mPrefs.mediaUri)) {
+            boolean added = false;
+            for (MediaItem.SubtitleConfiguration subtitle : subtitles) {
+                if (uri.equals(subtitle.uri)) {
+                    added = true;
+                    break;
+                }
+            }
+            if (!added && Utils.fileExists(this, uri)) {
+                subtitles.add(SubtitleUtils.buildSubtitle(this, uri, null, false).buildUpon()
+                        .setId(uri.toString())
+                        .build());
+            }
+        }
     }
 
     public void showPerformanceStatsDialog() {

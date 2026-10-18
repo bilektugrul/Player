@@ -23,10 +23,13 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 public class Prefs {
@@ -69,11 +72,13 @@ public class Prefs {
     static final String PREF_KEY_SUBTITLE_CUSTOM_FONT_ENABLED = "subtitleCustomFontEnabled";
     static final String PREF_KEY_SUBTITLE_CUSTOM_FONT_NAME = "subtitleCustomFontName";
     private static final String PREF_KEY_SUBTITLE_DELAY_MAP = "subtitleDelayMap";
+    private static final String PREF_KEY_MEDIA_SUBTITLES = "mediaSubtitles";
 
     static final String SUBTITLE_CUSTOM_FONT_DIR = "fonts";
     static final String SUBTITLE_CUSTOM_FONT_FILE_NAME = "custom_subtitle_font";
 
     private static final int MAX_SUBTITLE_DELAY_ENTRIES = 25;
+    private static final int MAX_MEDIA_SUBTITLE_ENTRIES = 100;
 
     public static final String TRACK_DEFAULT = "default";
     public static final String TRACK_DEVICE = "device";
@@ -127,6 +132,7 @@ public class Prefs {
 
     private LinkedHashMap positions;
     private final LinkedHashMap<String, Integer> subtitleDelayMap = new LinkedHashMap<>();
+    private final LinkedHashMap<String, JSONObject> mediaSubtitlesMap = new LinkedHashMap<>();
 
     public boolean persistentMode = true;
     public long nonPersitentPosition = -1L;
@@ -170,6 +176,7 @@ public class Prefs {
         speed = mSharedPreferences.getFloat(PREF_KEY_SPEED, speed);
         loadUserPreferences();
         loadSubtitleDelays();
+        loadMediaSubtitles();
     }
 
     public void loadUserPreferences() {
@@ -200,7 +207,7 @@ public class Prefs {
         subtitleCustomFontName = mSharedPreferences.getString(PREF_KEY_SUBTITLE_CUSTOM_FONT_NAME, subtitleCustomFontName);
         openSubtitlesApiKey = mSharedPreferences.getString(PREF_KEY_OPENSUBTITLES_API_KEY, openSubtitlesApiKey);
         subtitleDownloadLanguages = mSharedPreferences.getStringSet(PREF_KEY_SUBTITLE_DOWNLOAD_LANGUAGES, subtitleDownloadLanguages);
-        downloadedSubtitleIds = mSharedPreferences.getStringSet(PREF_KEY_DOWNLOADED_SUBTITLE_IDS, downloadedSubtitleIds);
+        downloadedSubtitleIds = new HashSet<>(mSharedPreferences.getStringSet(PREF_KEY_DOWNLOADED_SUBTITLE_IDS, downloadedSubtitleIds));
     }
 
     public void updateSubtitleDownloadLanguages(Set<String> languages) {
@@ -228,7 +235,7 @@ public class Prefs {
         mediaUri = uri;
         mediaType = type;
         updateSubtitle(null);
-        updateMeta(audioTrackId, subtitleTrackId, AspectRatioFrameLayout.RESIZE_MODE_FIT, 1.f, 1.f);
+        updateMeta(audioTrackId, getMediaSubtitleTrackId(uri), AspectRatioFrameLayout.RESIZE_MODE_FIT, 1.f, 1.f);
         currentVideoHeight = 0;
         subtitleVerticalPosition = getSubtitleVerticalPositionForVideoHeight(currentVideoHeight);
 
@@ -448,7 +455,7 @@ public class Prefs {
     }
 
     public int getSubtitleDelayForUri(@Nullable Uri uri) {
-        String key = getSubtitleDelayKeyFromUri(uri);
+        String key = getMediaKeyFromUri(uri);
         if (key == null) {
             return 0;
         }
@@ -457,7 +464,7 @@ public class Prefs {
     }
 
     private void updateSubtitleDelayForUri(@NonNull Uri uri, int delayMs) {
-        String key = getSubtitleDelayKeyFromUri(uri);
+        String key = getMediaKeyFromUri(uri);
         if (key == null) {
             return;
         }
@@ -521,8 +528,120 @@ public class Prefs {
         sharedPreferencesEditor.apply();
     }
 
+    public List<Uri> getMediaSubtitles(@Nullable Uri uri) {
+        List<Uri> subtitles = new ArrayList<>();
+        String key = getMediaKeyFromUri(uri);
+        JSONObject entry = key != null ? mediaSubtitlesMap.get(key) : null;
+        if (entry == null) {
+            return subtitles;
+        }
+        JSONArray array = entry.optJSONArray("subtitles");
+        if (array != null) {
+            for (int i = 0; i < array.length(); i++) {
+                String subtitle = array.optString(i, null);
+                if (subtitle != null && !subtitle.isEmpty()) {
+                    subtitles.add(Uri.parse(subtitle));
+                }
+            }
+        }
+        return subtitles;
+    }
+
     @Nullable
-    private String getSubtitleDelayKeyFromUri(@Nullable Uri uri) {
+    public String getMediaSubtitleTrackId(@Nullable Uri uri) {
+        String key = getMediaKeyFromUri(uri);
+        JSONObject entry = key != null ? mediaSubtitlesMap.get(key) : null;
+        if (entry == null || entry.isNull("track")) {
+            return null;
+        }
+        return entry.optString("track", null);
+    }
+
+    public void addMediaSubtitle(@Nullable Uri uri, @NonNull Uri subtitleUri) {
+        List<Uri> subtitles = getMediaSubtitles(uri);
+        if (!subtitles.contains(subtitleUri)) {
+            subtitles.add(subtitleUri);
+            updateMediaSubtitles(uri, subtitles, getMediaSubtitleTrackId(uri));
+        }
+    }
+
+    public void removeMediaSubtitle(@Nullable Uri uri, @NonNull Uri subtitleUri) {
+        List<Uri> subtitles = getMediaSubtitles(uri);
+        if (subtitles.remove(subtitleUri)) {
+            String trackId = getMediaSubtitleTrackId(uri);
+            if (subtitleUri.toString().equals(trackId)) {
+                trackId = null;
+            }
+            updateMediaSubtitles(uri, subtitles, trackId);
+        }
+    }
+
+    public void updateMediaSubtitleTrackId(@Nullable String trackId) {
+        if (persistentMode && mediaUri != null && !Objects.equals(trackId, getMediaSubtitleTrackId(mediaUri))) {
+            updateMediaSubtitles(mediaUri, getMediaSubtitles(mediaUri), trackId);
+        }
+    }
+
+    private void updateMediaSubtitles(@Nullable Uri uri, List<Uri> subtitles, @Nullable String trackId) {
+        String key = getMediaKeyFromUri(uri);
+        if (key == null) {
+            return;
+        }
+        mediaSubtitlesMap.remove(key);
+        if (!subtitles.isEmpty() || trackId != null) {
+            JSONObject entry = new JSONObject();
+            try {
+                JSONArray array = new JSONArray();
+                for (Uri subtitle : subtitles) {
+                    array.put(subtitle.toString());
+                }
+                entry.put("name", key);
+                entry.put("subtitles", array);
+                entry.put("track", trackId);
+            } catch (JSONException e) {
+                Log.w(Utils.TAG, e);
+                return;
+            }
+            mediaSubtitlesMap.put(key, entry);
+            while (mediaSubtitlesMap.size() > MAX_MEDIA_SUBTITLE_ENTRIES) {
+                mediaSubtitlesMap.remove(mediaSubtitlesMap.keySet().iterator().next());
+            }
+        }
+        saveMediaSubtitles();
+    }
+
+    private void loadMediaSubtitles() {
+        mediaSubtitlesMap.clear();
+        String raw = mSharedPreferences.getString(PREF_KEY_MEDIA_SUBTITLES, null);
+        if (raw == null || raw.isEmpty()) {
+            return;
+        }
+        try {
+            JSONArray array = new JSONArray(raw);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject entry = array.optJSONObject(i);
+                String key = entry != null ? entry.optString("name", null) : null;
+                if (key != null && !key.isEmpty()) {
+                    mediaSubtitlesMap.put(key, entry);
+                }
+            }
+        } catch (JSONException e) {
+            Log.w(Utils.TAG, e);
+        }
+    }
+
+    private void saveMediaSubtitles() {
+        JSONArray array = new JSONArray();
+        for (JSONObject entry : mediaSubtitlesMap.values()) {
+            array.put(entry);
+        }
+        final SharedPreferences.Editor sharedPreferencesEditor = mSharedPreferences.edit();
+        sharedPreferencesEditor.putString(PREF_KEY_MEDIA_SUBTITLES, array.toString());
+        sharedPreferencesEditor.apply();
+    }
+
+    @Nullable
+    private String getMediaKeyFromUri(@Nullable Uri uri) {
         if (uri == null) {
             return null;
         }
@@ -542,7 +661,7 @@ public class Prefs {
                 || rawKey.startsWith("content:");
 
         if (looksLikeUri) {
-            String normalized = getSubtitleDelayKeyFromUri(Uri.parse(rawKey));
+            String normalized = getMediaKeyFromUri(Uri.parse(rawKey));
             if (normalized != null) {
                 return normalized;
             }
