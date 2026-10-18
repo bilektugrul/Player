@@ -18,6 +18,7 @@ import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.constraintlayout.widget.ConstraintSet;
 import androidx.core.content.ContextCompat;
 import androidx.core.widget.TextViewCompat;
+import androidx.media3.common.C;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.SeekParameters;
 
@@ -394,7 +395,7 @@ public final class YouTubeOverlay extends ConstraintLayout implements PlayerDoub
             return;
 
         // Check first whether forwarding/rewinding is "valid"
-        if (player == null || player.getMediaItemCount() < 1 || player.getCurrentPosition() < 0 || playerView == null || playerView.getWidth() < 0)
+        if (player == null || player.getMediaItemCount() < 1 || !player.isCurrentMediaItemSeekable() || player.getCurrentPosition() < 0 || playerView == null || playerView.getWidth() < 0)
             return;
 
         long current = player.getCurrentPosition();
@@ -403,7 +404,8 @@ public final class YouTubeOverlay extends ConstraintLayout implements PlayerDoub
             return;
 
         // Forward and end of the video (- 0.5 sec tolerance)
-        if (posX > playerView.getWidth() * 0.65 && current >= (player.getDuration() - 500))
+        long duration = player.getDuration();
+        if (posX > playerView.getWidth() * 0.65 && duration != C.TIME_UNSET && current >= (duration - 500))
             return;
 
         // YouTube behavior: show overlay on MOTION_UP
@@ -490,7 +492,7 @@ public final class YouTubeOverlay extends ConstraintLayout implements PlayerDoub
 
         // End of the video reached
         long total = player.getDuration();
-        if (newPosition >= total) {
+        if (total != C.TIME_UNSET && newPosition >= total) {
             player.seekTo(total);
 
             if (seekListener != null)
@@ -506,13 +508,15 @@ public final class YouTubeOverlay extends ConstraintLayout implements PlayerDoub
     private void forwarding() {
         SecondsView secondsView = findViewById(R.id.seconds_view);
         secondsView.setSeconds(secondsView.getSeconds() + seekSeconds);
-        seekToPosition(player != null ? player.getCurrentPosition() + (long)(this.seekSeconds * 1000) : null);
+        if (player != null)
+            seekToPosition(player.getCurrentPosition() + (long)(this.seekSeconds * 1000));
     }
 
     private void rewinding() {
         SecondsView secondsView = findViewById(R.id.seconds_view);
         secondsView.setSeconds(secondsView.getSeconds() + seekSeconds);
-        seekToPosition(player != null ? player.getCurrentPosition() - (long)(this.seekSeconds * 1000) : null);
+        if (player != null)
+            seekToPosition(player.getCurrentPosition() - (long)(this.seekSeconds * 1000));
     }
 
     private void changeConstraints(boolean forward) {
