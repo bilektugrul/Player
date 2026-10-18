@@ -664,21 +664,24 @@ public class Utils {
     }
 
     public static Uri convertInputStreamToUTF(Context context, Uri subtitleUri, InputStream inputStream) {
+        return convertInputStreamToUTF(context, subtitleUri, inputStream, null);
+    }
+
+    public static Uri convertInputStreamToUTF(Context context, Uri subtitleUri, InputStream inputStream, File targetFile) {
         try {
             DecodedInputStreamReader decodedInputStreamReader = Chardet.decode(inputStream, StandardCharsets.UTF_8);
             File file = null;
             OutputStream outputStream = null;
 
-            if (subtitleUri != null && "file".equalsIgnoreCase(subtitleUri.getScheme()) && subtitleUri.getPath() != null) {
-                String decodedPath = Uri.decode(subtitleUri.getPath());
-                file = new File(decodedPath);
+            if (targetFile != null) {
+                file = targetFile;
                 if (file.getParentFile() != null && !file.getParentFile().exists()) {
                     try { file.getParentFile().mkdirs(); } catch (Exception ignored) {}
                 }
                 try {
                     outputStream = new FileOutputStream(file);
                 } catch (Exception e) {
-                    android.util.Log.e("Utils", "Direct FileOutputStream failed for " + decodedPath + ": " + e.getMessage());
+                    android.util.Log.e("Utils", "Direct FileOutputStream failed for " + file + ": " + e.getMessage());
                     outputStream = null;
                 }
             }

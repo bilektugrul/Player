@@ -456,7 +456,7 @@ public class OpenSubtitlesService {
                     android.util.Log.d("OpenSubtitles", "Video URI: " + videoUri);
                     android.util.Log.d("OpenSubtitles", "Target File: " + targetFile.getAbsolutePath());
 
-                    Uri convertedUri = Utils.convertInputStreamToUTF(context, Uri.fromFile(targetFile), finalStream);
+                    Uri convertedUri = Utils.convertInputStreamToUTF(context, Uri.fromFile(targetFile), finalStream, targetFile);
 
                     if (convertedUri != null) {
                         try {
