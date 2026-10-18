@@ -16,7 +16,6 @@ import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.media3.common.util.Util;
@@ -326,12 +325,10 @@ public class SubtitleDownloaderDialog {
     private void downloadAllSubtitles() {
         if (isBatchDownloading) {
             stopDownloading();
-            Toast.makeText(activity, "Download stopped", Toast.LENGTH_SHORT).show();
             return;
         }
 
         if (adapter == null || adapter.getItemCount() == 0) {
-            Toast.makeText(activity, "No subtitles to download", Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -355,7 +352,9 @@ public class SubtitleDownloaderDialog {
                 int positionInAdapter = i;
 
                 activity.runOnUiThread(() -> {
-                    Toast.makeText(activity, "Downloading (" + currentIdx + "/" + total + "): " + item.title, Toast.LENGTH_SHORT).show();
+                    if (isBatchDownloading) {
+                        btnDownloadAll.setText("⏹️ Stop (" + currentIdx + "/" + total + ")");
+                    }
                 });
 
                 CountDownLatch latch = new CountDownLatch(1);
@@ -391,7 +390,6 @@ public class SubtitleDownloaderDialog {
                 }
             }
 
-            final int finalCount = downloadedUris.size();
             activity.runOnUiThread(() -> {
                 boolean wasDownloading = isBatchDownloading;
                 isBatchDownloading = false;
@@ -400,7 +398,6 @@ public class SubtitleDownloaderDialog {
                 btnDownloadAll.setTextColor(0xFF81C784);
 
                 if (wasDownloading && !downloadedUris.isEmpty()) {
-                    Toast.makeText(activity, "Downloaded " + finalCount + " subtitles successfully", Toast.LENGTH_LONG).show();
                     if (listener != null) {
                         listener.onSubtitleDownloaded(downloadedUris.get(0));
                     }
@@ -472,7 +469,6 @@ public class SubtitleDownloaderDialog {
                         activity.mPrefs.removeDownloadedSubtitle(item.id);
                     }
                     OpenSubtitlesService.deleteSubtitleFile(activity, videoUri, item);
-                    Toast.makeText(activity, "Subtitle deleted", Toast.LENGTH_SHORT).show();
                     notifyDataSetChanged();
                 });
             } else {
@@ -523,7 +519,6 @@ public class SubtitleDownloaderDialog {
     }
 
     private void downloadSubtitle(OpenSubtitlesService.SubtitleItem item, int position) {
-        Toast.makeText(activity, "Downloading: " + item.title, Toast.LENGTH_SHORT).show();
         progressBar.setVisibility(View.VISIBLE);
 
         String apiKey = activity.mPrefs.openSubtitlesApiKey;
@@ -541,12 +536,6 @@ public class SubtitleDownloaderDialog {
                     if (adapter != null) {
                         adapter.notifyDataSetChanged();
                     }
-                    String savedPath = subtitleUri.getPath();
-                    String msg = "Saved subtitle to:\n" + savedPath;
-                    if (savedPath != null && savedPath.contains("/.")) {
-                        msg += "\n\n💡 Folder is hidden (starts with '.'). Turn ON 'Show hidden files' in your file manager to view it.";
-                    }
-                    Toast.makeText(activity, msg, Toast.LENGTH_LONG).show();
                     if (listener != null) {
                         listener.onSubtitleDownloaded(subtitleUri);
                     }
@@ -559,7 +548,7 @@ public class SubtitleDownloaderDialog {
                     progressBar.setVisibility(View.GONE);
                     updateLogDisplay(logs);
                     scrollLogs.setVisibility(View.VISIBLE);
-                    Toast.makeText(activity, "Download Error:\n" + error, Toast.LENGTH_LONG).show();
+                    btnToggleLogs.setText("📋 Hide Logs");
                 });
             }
         });
