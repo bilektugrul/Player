@@ -36,6 +36,7 @@ import android.media.audiofx.LoudnessEnhancer;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Looper;
 import android.os.Parcelable;
 import android.provider.DocumentsContract;
 import android.provider.Settings;
@@ -88,7 +89,9 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.Renderer;
 import androidx.media3.exoplayer.RenderersFactory;
+import androidx.media3.exoplayer.text.TextOutput;
 import androidx.media3.exoplayer.SeekParameters;
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
@@ -114,7 +117,7 @@ import com.brouken.player.dtpv.youtube.YouTubeOverlay;
 import com.brouken.player.osd.OsdSettingsController;
 import com.brouken.player.subtitle.CueModifier;
 import com.brouken.player.subtitle.parser.EnhancedSubtitleParserFactory;
-import com.brouken.player.subtitle.parser.OffsetSubtitleParserFactory;
+import com.brouken.player.subtitle.DelayedTextRenderer;
 import com.getkeepsafe.taptargetview.TapTarget;
 import com.getkeepsafe.taptargetview.TapTargetView;
 import com.google.android.material.snackbar.Snackbar;
@@ -1362,8 +1365,7 @@ public class PlayerActivity extends Activity {
         subtitleDelayMs.set(subtitleDelay);
 
         EnhancedSubtitleParserFactory enhancedSubtitleParserFactory = new EnhancedSubtitleParserFactory(0);
-        SubtitleParser.Factory subtitleParserFactory =
-                new OffsetSubtitleParserFactory(enhancedSubtitleParserFactory, subtitleDelayMs);
+        SubtitleParser.Factory subtitleParserFactory = enhancedSubtitleParserFactory;
 
         // https://github.com/google/ExoPlayer/issues/8571
         DefaultExtractorsFactory extractorsFactory = new DefaultExtractorsFactory()
@@ -1384,7 +1386,17 @@ public class PlayerActivity extends Activity {
             return withHevc;
         };
 
-        @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this)
+        @SuppressLint("WrongConstant") RenderersFactory renderersFactory = new DefaultRenderersFactory(this) {
+            @Override
+            protected void buildTextRenderers(@NonNull Context context, @NonNull TextOutput output, @NonNull Looper outputLooper,
+                                              int extensionRendererMode, @NonNull ArrayList<Renderer> out) {
+                ArrayList<Renderer> textRenderers = new ArrayList<>();
+                super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, textRenderers);
+                for (Renderer renderer : textRenderers) {
+                    out.add(new DelayedTextRenderer(renderer, subtitleDelayMs));
+                }
+            }
+        }
                 .setExtensionRendererMode(mPrefs.decoderPriority)
                 .setMediaCodecSelector(mediaCodecSelector)
                 .setMapDV7ToHevc(mapDV7ToHevc)
@@ -2269,7 +2281,9 @@ public class PlayerActivity extends Activity {
     private void applySubtitleDelay() {
         int newDelayMs = mPrefs.getSubtitleDelayForUri(mPrefs.mediaUri);
         subtitleDelayMs.set(newDelayMs);
-        restartPlayback();
+        if (player != null && player.isCurrentMediaItemSeekable()) {
+            player.seekTo(player.getCurrentPosition());
+        }
     }
 
     private void restartPlayback() {
