@@ -538,8 +538,11 @@ public class Prefs {
     }
 
     public List<Uri> getMediaSubtitles(@Nullable Uri uri) {
+        return getMediaSubtitles(getMediaKeyFromUri(uri));
+    }
+
+    private List<Uri> getMediaSubtitles(@Nullable String key) {
         List<Uri> subtitles = new ArrayList<>();
-        String key = getMediaKeyFromUri(uri);
         JSONObject entry = key != null ? mediaSubtitlesMap.get(key) : null;
         if (entry == null) {
             return subtitles;
@@ -556,9 +559,29 @@ public class Prefs {
         return subtitles;
     }
 
+    public LinkedHashMap<String, List<Uri>> getAllMediaSubtitles() {
+        LinkedHashMap<String, List<Uri>> all = new LinkedHashMap<>();
+        for (String key : mediaSubtitlesMap.keySet()) {
+            List<Uri> subtitles = getMediaSubtitles(key);
+            if (!subtitles.isEmpty()) {
+                all.put(key, subtitles);
+            }
+        }
+        return all;
+    }
+
+    @Nullable
+    public String getMediaName(@Nullable Uri uri) {
+        return getMediaKeyFromUri(uri);
+    }
+
     @Nullable
     public String getMediaSubtitleTrackId(@Nullable Uri uri) {
-        String key = getMediaKeyFromUri(uri);
+        return getMediaSubtitleTrackId(getMediaKeyFromUri(uri));
+    }
+
+    @Nullable
+    private String getMediaSubtitleTrackId(@Nullable String key) {
         JSONObject entry = key != null ? mediaSubtitlesMap.get(key) : null;
         if (entry == null || entry.isNull("track")) {
             return null;
@@ -567,32 +590,39 @@ public class Prefs {
     }
 
     public void addMediaSubtitle(@Nullable Uri uri, @NonNull Uri subtitleUri) {
-        List<Uri> subtitles = getMediaSubtitles(uri);
+        String key = getMediaKeyFromUri(uri);
+        List<Uri> subtitles = getMediaSubtitles(key);
         if (!subtitles.contains(subtitleUri)) {
             subtitles.add(subtitleUri);
-            updateMediaSubtitles(uri, subtitles, getMediaSubtitleTrackId(uri));
+            updateMediaSubtitles(key, subtitles, getMediaSubtitleTrackId(key));
         }
     }
 
     public void removeMediaSubtitle(@Nullable Uri uri, @NonNull Uri subtitleUri) {
-        List<Uri> subtitles = getMediaSubtitles(uri);
+        removeMediaSubtitle(getMediaKeyFromUri(uri), subtitleUri);
+    }
+
+    public void removeMediaSubtitle(@Nullable String mediaName, @NonNull Uri subtitleUri) {
+        List<Uri> subtitles = getMediaSubtitles(mediaName);
         if (subtitles.remove(subtitleUri)) {
-            String trackId = getMediaSubtitleTrackId(uri);
+            String trackId = getMediaSubtitleTrackId(mediaName);
             if (subtitleUri.toString().equals(trackId)) {
                 trackId = null;
             }
-            updateMediaSubtitles(uri, subtitles, trackId);
+            updateMediaSubtitles(mediaName, subtitles, trackId);
         }
     }
 
     public void updateMediaSubtitleTrackId(@Nullable String trackId) {
-        if (persistentMode && mediaUri != null && !Objects.equals(trackId, getMediaSubtitleTrackId(mediaUri))) {
-            updateMediaSubtitles(mediaUri, getMediaSubtitles(mediaUri), trackId);
+        if (persistentMode && mediaUri != null) {
+            String key = getMediaKeyFromUri(mediaUri);
+            if (!Objects.equals(trackId, getMediaSubtitleTrackId(key))) {
+                updateMediaSubtitles(key, getMediaSubtitles(key), trackId);
+            }
         }
     }
 
-    private void updateMediaSubtitles(@Nullable Uri uri, List<Uri> subtitles, @Nullable String trackId) {
-        String key = getMediaKeyFromUri(uri);
+    private void updateMediaSubtitles(@Nullable String key, List<Uri> subtitles, @Nullable String trackId) {
         if (key == null) {
             return;
         }

@@ -2802,7 +2802,9 @@ public class PlayerActivity extends Activity {
                     break;
                 }
             }
-            if (!added && Utils.fileExists(this, uri)) {
+            if (!Utils.fileExists(this, uri)) {
+                mPrefs.removeMediaSubtitle(mPrefs.mediaUri, uri);
+            } else if (!added) {
                 subtitles.add(buildSubtitle(uri, false));
             }
         }
