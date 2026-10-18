@@ -34,8 +34,8 @@ public class SubtitleOsdSettingsAdapter extends OsdSettingsAdapter {
     }
 
     public void setSubtitlePosition(int subtitlePosition) {
-        this.items[0] = createPositionItem(subtitlePosition);
-        notifyItemChanged(0);
+        this.items[1] = createPositionItem(subtitlePosition);
+        notifyItemChanged(1);
     }
 
     private OsdSettingsItem[] createSubtitleSettingsArray(int subtitlePosition, int subtitleDelay, int size, SubtitleEdgeType edgeType, SubtitleTypeface typeface, boolean embeddedStyles) {
