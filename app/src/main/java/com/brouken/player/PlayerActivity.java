@@ -107,6 +107,7 @@ import androidx.media3.ui.PlayerView;
 import androidx.media3.ui.SubtitleView;
 import androidx.media3.ui.TimeBar;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 
 import com.brouken.player.dtpv.DoubleTapPlayerView;
 import com.brouken.player.dtpv.youtube.YouTubeOverlay;
@@ -233,6 +234,10 @@ public class PlayerActivity extends Activity {
     SubtitleFinder subtitleFinder;
     private String pendingSubtitleTrackId;
     private PerformanceStatsDialog performanceStatsDialog;
+    DefaultAllocator allocator;
+    int targetBufferBytes;
+    String videoDecoderName;
+    String audioDecoderName;
 
     Runnable barsHider = () -> {
         if (playerView != null && !controllerVisible) {
@@ -1386,11 +1391,11 @@ public class PlayerActivity extends Activity {
                 .setSubtitleParserFactory(subtitleParserFactory);
 
         long heapBudgetBytes = Runtime.getRuntime().maxMemory() * 3 / 5;
-        int targetBufferBytes = (int) Math.min(mPrefs.maxRamMb * 1024L * 1024L, heapBudgetBytes);
+        targetBufferBytes = (int) Math.min(mPrefs.maxRamMb * 1024L * 1024L, heapBudgetBytes);
         int backBufferMs = Math.max(1, mPrefs.backBufferSec) * 1000;
         int forwardBufferMs = Math.max(1, mPrefs.forwardBufferSec) * 1000;
 
-        DefaultAllocator allocator = new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE);
+        allocator = new DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE);
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setAllocator(allocator)
                 .setBackBuffer(backBufferMs, true)
@@ -1427,6 +1432,20 @@ public class PlayerActivity extends Activity {
         }
 
         player = playerBuilder.build();
+
+        videoDecoderName = null;
+        audioDecoderName = null;
+        player.addAnalyticsListener(new AnalyticsListener() {
+            @Override
+            public void onVideoDecoderInitialized(@NonNull EventTime eventTime, @NonNull String decoderName, long initializedTimestampMs, long initializationDurationMs) {
+                videoDecoderName = decoderName;
+            }
+
+            @Override
+            public void onAudioDecoderInitialized(@NonNull EventTime eventTime, @NonNull String decoderName, long initializedTimestampMs, long initializationDurationMs) {
+                audioDecoderName = decoderName;
+            }
+        });
 
         AudioAttributes audioAttributes = new AudioAttributes.Builder()
                 .setUsage(C.USAGE_MEDIA)

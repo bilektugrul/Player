@@ -99,7 +99,7 @@
                     android:id="@+id/text_video_decoder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Decoder: --"
+                    android:text="Video Decoder: --"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -108,7 +108,7 @@
                     android:id="@+id/text_dropped_frames"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Dropped Video Frames: 0"
+                    android:text="Dropped Video Frames: --"
                     android:textColor="#81C784"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -153,7 +153,7 @@
                     android:id="@+id/text_audio_decoder"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Audio Session &amp; Enhancer: --"
+                    android:text="Audio Decoder: --"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -180,7 +180,7 @@
                     android:id="@+id/text_subtitle_info"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Selected Subtitle: None"
+                    android:text="Selected Subtitle: --"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -207,7 +207,7 @@
                     android:id="@+id/text_network_speed"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Network Download Speed: 0.0 KB/s"
+                    android:text="Network Download Speed: --"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -216,7 +216,7 @@
                     android:id="@+id/text_disk_speed"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Disk Read Speed: 0.0 KB/s"
+                    android:text="Disk Read Speed: --"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -225,7 +225,7 @@
                     android:id="@+id/text_cumulative_data"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Total Network Data: 0 MB • Disk Read Total: 0 MB"
+                    android:text="Total Network Data: --"
                     android:textColor="#CE93D8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -252,7 +252,7 @@
                     android:id="@+id/text_forward_buffer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Forward Buffer: 0.0s"
+                    android:text="Forward Buffer: --"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -261,7 +261,7 @@
                     android:id="@+id/text_back_buffer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Back Buffer: 0.0s"
+                    android:text="Back Buffer Target: --"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -270,7 +270,7 @@
                     android:id="@+id/text_playback_state"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="State: READY"
+                    android:text="State: --"
                     android:textColor="#80D8FF"
                     android:textSize="13sp" />
             </LinearLayout>
@@ -297,7 +297,7 @@
                     android:id="@+id/text_memory_usage"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="RAM Heap Usage: 0 MB / 0 MB"
+                    android:text="Buffer Memory: --"
                     android:textColor="#FFFFFF"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -316,7 +316,7 @@
                     android:id="@+id/text_display_refresh"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Display Refresh Rate: 60.0 Hz"
+                    android:text="Display Refresh Rate: --"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp"
                     android:layout_marginBottom="4dp" />
@@ -334,7 +334,7 @@
                     android:id="@+id/text_thread_count"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Active App Threads: 0"
+                    android:text="Active App Threads: --"
                     android:textColor="#B0BEC5"
                     android:textSize="13sp" />
             </LinearLayout>

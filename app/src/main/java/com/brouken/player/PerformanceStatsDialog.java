@@ -7,8 +7,11 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.database.Cursor;
 import android.graphics.drawable.ColorDrawable;
+import android.media.MediaCodecInfo;
+import android.media.MediaCodecList;
 import android.net.TrafficStats;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
@@ -34,7 +37,9 @@ import androidx.media3.exoplayer.ExoPlayer;
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileReader;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 
 public class PerformanceStatsDialog {
 
@@ -79,6 +84,7 @@ public class PerformanceStatsDialog {
 
     private Uri fileSizeUri;
     private long fileSize = -1;
+    private final Map<String, Boolean> decoderTypes = new HashMap<>();
 
     public PerformanceStatsDialog(PlayerActivity activity) {
         this.activity = activity;
@@ -378,12 +384,11 @@ public class PerformanceStatsDialog {
             int dropped = videoCounters.droppedBufferCount;
             int total = rendered + dropped;
             double dropPercent = total > 0 ? (dropped * 100.0 / total) : 0.0;
-            textVideoDecoder.setText("Decoder: Hardware Accelerated (" + videoCounters.decoderInitCount + " init)");
             textDroppedFrames.setText(String.format(Locale.US, "Dropped Video Frames: %d / %d (%.2f%% drop rate)", dropped, total, dropPercent));
         } else {
-            textVideoDecoder.setText("Decoder: Hardware/Software Default");
-            textDroppedFrames.setText("Dropped Video Frames: 0");
+            textDroppedFrames.setText("Dropped Video Frames: N/A");
         }
+        textVideoDecoder.setText("Video Decoder: " + describeDecoder(activity.videoDecoderName));
 
         // Audio Stats
         Format audioFormat = player.getAudioFormat();
@@ -405,12 +410,12 @@ public class PerformanceStatsDialog {
             }
             textAudioChannels.setText("Channels / Sample Rate: " + chStr);
 
-            String boostStr = PlayerActivity.boostLevel > 0 ? ("+" + PlayerActivity.boostLevel + " dB Boost") : "Normal (0 dB)";
-            textAudioDecoder.setText("AudioSession ID: " + player.getAudioSessionId() + " • Loudness: " + boostStr);
+            String boostStr = PlayerActivity.boostLevel > 0 ? ("Boost +" + PlayerActivity.boostLevel) : "No Boost";
+            textAudioDecoder.setText("Audio Decoder: " + describeDecoder(activity.audioDecoderName) + " • " + boostStr);
         } else {
             textAudioCodec.setText("Audio Format: N/A");
             textAudioChannels.setText("Channels / Sample Rate: N/A");
-            textAudioDecoder.setText("AudioSession: N/A");
+            textAudioDecoder.setText("Audio Decoder: N/A");
         }
 
         // Subtitle Stats
@@ -422,7 +427,13 @@ public class PerformanceStatsDialog {
                 if (group.getType() == C.TRACK_TYPE_TEXT) {
                     textTrackCount++;
                     if (group.isSelected()) {
-                        Format subFormat = group.getMediaTrackGroup().getFormat(0);
+                        Format subFormat = group.getTrackFormat(0);
+                        for (int i = 0; i < group.length; i++) {
+                            if (group.isTrackSelected(i)) {
+                                subFormat = group.getTrackFormat(i);
+                                break;
+                            }
+                        }
                         subInfo = "Selected Subtitle: " + (subFormat.label != null ? subFormat.label : "Track " + subFormat.id);
                         if (subFormat.language != null) {
                             subInfo += " [" + subFormat.language.toUpperCase() + "]";
@@ -449,10 +460,9 @@ public class PerformanceStatsDialog {
         long duration = player.getDuration();
         long forwardBufferMs = Math.max(0, bufferedPos - currentPos);
         double forwardBufferSecVal = forwardBufferMs / 1000.0;
-        double backBufferSecVal = Math.min((double) prefs.backBufferSec, currentPos / 1000.0);
 
         textForwardBuffer.setText(String.format(Locale.US, "Forward Buffer: %.1fs (Target: %ds)", forwardBufferSecVal, prefs.forwardBufferSec));
-        textBackBuffer.setText(String.format(Locale.US, "Back Buffer: %.1fs (Target: %ds)", backBufferSecVal, prefs.backBufferSec));
+        textBackBuffer.setText(String.format(Locale.US, "Back Buffer Target: %ds", prefs.backBufferSec));
 
         String stateStr;
         float speed = player.getPlaybackParameters().speed;
@@ -466,28 +476,58 @@ public class PerformanceStatsDialog {
         textPlaybackState.setText("State: " + stateStr);
 
         // Memory Stats
-        int ramLimitMb = prefs.maxRamMb;
         Runtime runtime = Runtime.getRuntime();
-        long usedMem = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024);
-        int percent = ramLimitMb > 0 ? (int) ((usedMem * 100) / ramLimitMb) : 0;
+        long usedHeapMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024);
+        long maxHeapMb = runtime.maxMemory() / (1024 * 1024);
+        long bufferMb = activity.allocator != null ? activity.allocator.getTotalBytesAllocated() / (1024 * 1024) : 0;
+        long bufferLimitMb = activity.targetBufferBytes / (1024 * 1024);
+        int percent = bufferLimitMb > 0 ? (int) ((bufferMb * 100) / bufferLimitMb) : 0;
 
-        textMemoryUsage.setText(String.format(Locale.US, "RAM Heap Usage: %d MB / %d MB Limit (%d%%)", usedMem, ramLimitMb, Math.min(100, percent)));
-        progressRam.setMax(ramLimitMb);
-        progressRam.setProgress((int) Math.min(ramLimitMb, usedMem));
+        textMemoryUsage.setText(String.format(Locale.US, "Buffer Memory: %d MB / %d MB (%d%%) • Java Heap: %d / %d MB",
+                bufferMb, bufferLimitMb, Math.min(100, percent), usedHeapMb, maxHeapMb));
+        progressRam.setMax((int) Math.max(1, bufferLimitMb));
+        progressRam.setProgress((int) Math.min(bufferLimitMb, bufferMb));
 
         Display display = activity.getWindowManager().getDefaultDisplay();
         if (display != null) {
             textDisplayRefresh.setText(String.format(Locale.US, "Display Refresh Rate: %.1f Hz", display.getRefreshRate()));
         } else {
-            textDisplayRefresh.setText("Display Refresh Rate: 60.0 Hz");
+            textDisplayRefresh.setText("Display Refresh Rate: N/A");
         }
 
         if (prefs.mediaUri != null) {
             textMediaPath.setText("Source: " + prefs.mediaUri.getPath());
         } else {
-            textMediaPath.setText("Source: Local Video");
+            textMediaPath.setText("Source: N/A");
         }
-        textThreadCount.setText("Active App Threads: " + Thread.activeCount() + " Threads");
+        String[] threads = new File("/proc/self/task").list();
+        textThreadCount.setText("Active App Threads: " + (threads != null ? threads.length : Thread.activeCount()));
+    }
+
+    private String describeDecoder(String name) {
+        if (name == null) {
+            return "N/A";
+        }
+        Boolean hardware = decoderTypes.get(name);
+        if (hardware == null) {
+            hardware = isHardwareDecoder(name);
+            decoderTypes.put(name, hardware);
+        }
+        return name + (hardware ? " (Hardware)" : " (Software)");
+    }
+
+    private static boolean isHardwareDecoder(String name) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            for (MediaCodecInfo info : new MediaCodecList(MediaCodecList.ALL_CODECS).getCodecInfos()) {
+                if (info.getName().equals(name)) {
+                    return info.isHardwareAccelerated();
+                }
+            }
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.US);
+        return lower.contains(".") && !lower.startsWith("omx.google.") && !lower.startsWith("c2.android.")
+                && !lower.startsWith("c2.google.") && !lower.contains(".sw.");
     }
 
     private void copyStatsToClipboard() {
