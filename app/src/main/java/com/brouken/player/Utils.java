@@ -621,11 +621,7 @@ public class Utils {
                             activity.mPrefs.updateMedia(activity, uri, null);
                             activity.searchSubtitles();
                         } else {
-                            // Convert subtitles to UTF-8 if necessary
-                            SubtitleUtils.clearCache(activity);
-                            uri = Utils.convertToUTF(activity, uri);
-
-                            activity.mPrefs.updateSubtitle(uri);
+                            activity.handleSubtitles(uri);
                         }
                         PlayerActivity.focusPlay = true;
                         activity.initializePlayer();

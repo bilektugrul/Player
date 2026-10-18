@@ -2,7 +2,11 @@ package com.brouken.player;
 
 import android.content.Context;
 import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
+
+import androidx.core.util.Consumer;
 
 import com.sigpwned.chardet4j.Chardet;
 import com.sigpwned.chardet4j.io.DecodedInputStreamReader;
@@ -15,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -24,6 +29,14 @@ import okhttp3.ResponseBody;
 public class SubtitleConverter {
 
     private volatile OkHttpClient okHttpClient;
+
+    public void convertSubtitlesAsync(Context context, List<Uri> uris, Consumer<List<Uri>> callback) {
+        Handler handler = new Handler(Looper.getMainLooper());
+        new Thread(() -> {
+            List<Uri> results = convertSubtitles(context, uris);
+            handler.post(() -> callback.accept(results));
+        }).start();
+    }
 
     public List<Uri> convertSubtitles(Context context, List<Uri> uris) {
         CountDownLatch countDownLatch = new CountDownLatch(uris.size());
@@ -54,34 +67,37 @@ public class SubtitleConverter {
 
     private void convertSubtitleFromHttp(Context context, CountDownLatch countDownLatch, Uri[] results, int positionOnResults, Uri sourceUri) {
         new Thread(() -> {
-            OkHttpClient client = getOrCreateOkHttpClient();
-
-            Request request = new Request.Builder()
-                    .url(sourceUri.toString())
-                    .build();
-
             Uri convertedUri = sourceUri;
 
-            try (Response response = client.newCall(request).execute()) {
-                if (response.isSuccessful()) {
-                    ResponseBody responseBody = response.body();
-                    //noinspection DataFlowIssue
-                    try (DecodedInputStreamReader reader = Chardet.decode(responseBody.byteStream(), StandardCharsets.UTF_8)) {
-                        File subtitleCacheDir = getSubtitleCacheDir(context);
-                        String fileName = Utils.getFileName(context, sourceUri, true);
-                        File subtitleFile = new File(subtitleCacheDir, fileName);
-                        try (Writer writer = new FileWriter(subtitleFile)) {
-                            char[] buffer = new char[4096];
-                            int read;
-                            while ((read = reader.read(buffer)) != -1) {
-                                writer.write(buffer, 0, read);
+            try {
+                OkHttpClient client = getOrCreateOkHttpClient();
+                Request request = new Request.Builder()
+                        .url(sourceUri.toString())
+                        .build();
+                try (Response response = client.newCall(request).execute()) {
+                    if (response.isSuccessful()) {
+                        ResponseBody responseBody = response.body();
+                        //noinspection DataFlowIssue
+                        try (DecodedInputStreamReader reader = Chardet.decode(responseBody.byteStream(), StandardCharsets.UTF_8)) {
+                            File subtitleCacheDir = new File(getSubtitleCacheDir(context), String.valueOf(positionOnResults));
+                            if (!subtitleCacheDir.exists() && !subtitleCacheDir.mkdirs()) {
+                                throw new IOException("Couldn't create subtitles cache directory");
                             }
-                            writer.flush();
-                            convertedUri = Uri.fromFile(subtitleFile);
+                            String fileName = Utils.getFileName(context, sourceUri, true);
+                            File subtitleFile = new File(subtitleCacheDir, fileName);
+                            try (Writer writer = new FileWriter(subtitleFile)) {
+                                char[] buffer = new char[4096];
+                                int read;
+                                while ((read = reader.read(buffer)) != -1) {
+                                    writer.write(buffer, 0, read);
+                                }
+                                writer.flush();
+                                convertedUri = Uri.fromFile(subtitleFile);
+                            }
                         }
                     }
                 }
-            } catch (IOException e) {
+            } catch (Exception e) {
                 Log.w(Utils.TAG, e);
             }
 
@@ -96,7 +112,9 @@ public class SubtitleConverter {
         if (okHttpClient == null) {
             synchronized (this) {
                 if (okHttpClient == null) {
-                    okHttpClient = new OkHttpClient.Builder().build();
+                    okHttpClient = new OkHttpClient.Builder()
+                            .callTimeout(15, TimeUnit.SECONDS)
+                            .build();
                 }
             }
         }

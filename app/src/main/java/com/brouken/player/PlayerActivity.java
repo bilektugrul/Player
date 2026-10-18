@@ -129,6 +129,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -205,7 +207,12 @@ public class PlayerActivity extends Activity {
     private final AtomicInteger subtitleDelayMs = new AtomicInteger();
     private final Runnable subtitleDelayApplyRunnable = this::applySubtitleDelay;
     public static boolean focusPlay = false;
-    private Uri nextUri;
+    private volatile Uri nextUri;
+    private boolean apiSubsLoading;
+    private Uri deletableCheckedUri;
+    private boolean mediaDeletable;
+    private boolean endControlsVisible;
+    private final ExecutorService ioExecutor = Executors.newSingleThreadExecutor();
     private static boolean isTvBox;
     public static boolean locked = false;
     private Thread nextUriThread;
@@ -355,21 +362,29 @@ public class PlayerActivity extends Activity {
                         subUriList.add(element);
                     }
 
-                    List<Uri> subs = new SubtitleConverter().convertSubtitles(this, subUriList);
-                    String[] subsName = bundle.getStringArray(API_SUBS_NAME);
-
-                    for (int i = 0; i < subs.size(); i++) {
-                        Uri sub = subs.get(i);
-                        String name = null;
-                        if (subsName != null && subsName.length > i) {
-                            name = subsName[i];
-                        }
-                        boolean selected = sub.equals(defaultSub) || subs.size() == 1;
-                        apiSubs.add(SubtitleUtils.buildSubtitle(this, sub, name, selected));
+                    if (!subUriList.isEmpty()) {
+                        apiSubsLoading = true;
+                        final Uri finalDefaultSub = defaultSub;
+                        final String[] subsName = bundle.getStringArray(API_SUBS_NAME);
+                        new SubtitleConverter().convertSubtitlesAsync(this, subUriList, subs -> {
+                            for (int i = 0; i < subs.size(); i++) {
+                                Uri sub = subs.get(i);
+                                String name = null;
+                                if (subsName != null && subsName.length > i) {
+                                    name = subsName[i];
+                                }
+                                boolean selected = subUriList.get(i).equals(finalDefaultSub) || subs.size() == 1;
+                                apiSubs.add(SubtitleUtils.buildSubtitle(this, sub, name, selected));
+                            }
+                            apiSubsLoading = false;
+                            if (alive) {
+                                initializePlayer();
+                            }
+                        });
                     }
                 }
 
-                if (apiSubs.isEmpty()) {
+                if (apiSubs.isEmpty() && !apiSubsLoading) {
                     searchSubtitles();
                 }
 
@@ -893,6 +908,7 @@ public class PlayerActivity extends Activity {
             loudnessEnhancer = null;
         }
         mPrefs.mSharedPreferences.unregisterOnSharedPreferenceChangeListener(preferenceListener);
+        ioExecutor.shutdown();
     }
 
     @SuppressLint("GestureBackNavigation")
@@ -1309,14 +1325,57 @@ public class PlayerActivity extends Activity {
         }
     }
 
-    private void handleSubtitles(Uri uri) {
+    void handleSubtitles(Uri uri) {
+        final Uri mediaUri = mPrefs.mediaUri;
+        ioExecutor.execute(() -> loadSubtitle(mediaUri, uri));
+    }
+
+    private void loadSubtitle(Uri mediaUri, Uri uri) {
         // Convert subtitles to UTF-8 if necessary
         SubtitleUtils.clearCache(this);
-        uri = Utils.convertToUTF(this, uri);
-        mPrefs.updateSubtitle(uri);
+        final Uri convertedUri = Utils.convertToUTF(this, uri);
+        if (convertedUri == null) {
+            return;
+        }
+        runOnUiThread(() -> {
+            if (!Objects.equals(mediaUri, mPrefs.mediaUri)) {
+                return;
+            }
+            final Uri previousUri = mPrefs.subtitleUri;
+            mPrefs.updateSubtitle(convertedUri);
+            addSubtitleToPlayer(previousUri, convertedUri);
+        });
+    }
+
+    private void addSubtitleToPlayer(Uri previousUri, Uri subtitleUri) {
+        if (player == null) {
+            return;
+        }
+        MediaItem mediaItem = player.getCurrentMediaItem();
+        if (mediaItem == null || mediaItem.localConfiguration == null) {
+            return;
+        }
+        List<MediaItem.SubtitleConfiguration> configs = new ArrayList<>();
+        for (MediaItem.SubtitleConfiguration subtitle : mediaItem.localConfiguration.subtitleConfigurations) {
+            if (!subtitle.uri.equals(subtitleUri) && !subtitle.uri.equals(previousUri)) {
+                configs.add(subtitle);
+            }
+        }
+        configs.add(buildSubtitle(subtitleUri, true));
+        pendingSubtitleTrackId = subtitleUri.toString();
+        player.setMediaItem(mediaItem.buildUpon().setSubtitleConfigurations(configs).build(), false);
+    }
+
+    private MediaItem.SubtitleConfiguration buildSubtitle(Uri uri, boolean selected) {
+        return SubtitleUtils.buildSubtitle(this, uri, null, selected).buildUpon()
+                .setId(uri.toString())
+                .build();
     }
 
     public void initializePlayer() {
+        if (apiSubsLoading) {
+            return;
+        }
         boolean isNetworkUri = Utils.isSupportedNetworkUri(mPrefs.mediaUri);
         haveMedia = mPrefs.mediaUri != null;
 
@@ -1540,7 +1599,7 @@ public class PlayerActivity extends Activity {
             } else {
                 List<MediaItem.SubtitleConfiguration> subtitles = new ArrayList<>();
                 if (mPrefs.subtitleUri != null && Utils.fileExists(this, mPrefs.subtitleUri)) {
-                    subtitles.add(SubtitleUtils.buildSubtitle(this, mPrefs.subtitleUri, null, true));
+                    subtitles.add(buildSubtitle(mPrefs.subtitleUri, true));
                 }
                 addMediaSubtitles(subtitles);
                 mediaItemBuilder.setSubtitleConfigurations(subtitles);
@@ -2314,30 +2373,43 @@ public class PlayerActivity extends Activity {
         }
 
         if (mPrefs.scopeUri != null || isTvBox) {
+            final Uri mediaUri = mPrefs.mediaUri;
+            final Uri scopeUri = mPrefs.scopeUri;
+            ioExecutor.execute(() -> {
+                Uri subtitleUri = findSubtitle(mediaUri, scopeUri);
+                if (subtitleUri != null) {
+                    loadSubtitle(mediaUri, subtitleUri);
+                }
+            });
+        }
+    }
+
+    private Uri findSubtitle(Uri mediaUri, Uri scopeUri) {
+        if (scopeUri != null || isTvBox) {
             DocumentFile video = null;
             File videoRaw = null;
-            final String scheme = mPrefs.mediaUri.getScheme();
+            final String scheme = mediaUri.getScheme();
 
-            if (mPrefs.scopeUri != null) {
-                if ("com.android.externalstorage.documents".equals(mPrefs.mediaUri.getHost()) ||
-                        "org.courville.nova.provider".equals(mPrefs.mediaUri.getHost())) {
+            if (scopeUri != null) {
+                if ("com.android.externalstorage.documents".equals(mediaUri.getHost()) ||
+                        "org.courville.nova.provider".equals(mediaUri.getHost())) {
                     // Fast search based on path in uri
-                    video = SubtitleUtils.findUriInScope(this, mPrefs.scopeUri, mPrefs.mediaUri);
+                    video = SubtitleUtils.findUriInScope(this, scopeUri, mediaUri);
                 } else {
                     // Slow search based on matching metadata, no path in uri
                     // Provider "com.android.providers.media.documents" when using "Videos" tab in file picker
-                    DocumentFile fileScope = DocumentFile.fromTreeUri(this, mPrefs.scopeUri);
-                    DocumentFile fileMedia = DocumentFile.fromSingleUri(this, mPrefs.mediaUri);
+                    DocumentFile fileScope = DocumentFile.fromTreeUri(this, scopeUri);
+                    DocumentFile fileMedia = DocumentFile.fromSingleUri(this, mediaUri);
                     video = SubtitleUtils.findDocInScope(fileScope, fileMedia);
                 }
             } else if (ContentResolver.SCHEME_FILE.equals(scheme)) {
-                videoRaw = new File(mPrefs.mediaUri.getSchemeSpecificPart());
+                videoRaw = new File(mediaUri.getSchemeSpecificPart());
                 video = DocumentFile.fromFile(videoRaw);
             }
 
             if (video != null) {
                 DocumentFile subtitle = null;
-                if (mPrefs.scopeUri != null) {
+                if (scopeUri != null) {
                     subtitle = SubtitleUtils.findSubtitle(video);
                 } else if (ContentResolver.SCHEME_FILE.equals(scheme)) {
                     File parentRaw = videoRaw.getParentFile();
@@ -2346,10 +2418,11 @@ public class PlayerActivity extends Activity {
                 }
 
                 if (subtitle != null) {
-                    handleSubtitles(subtitle.getUri());
+                    return subtitle.getUri();
                 }
             }
         }
+        return null;
     }
 
     Uri findNext() {
@@ -2402,10 +2475,15 @@ public class PlayerActivity extends Activity {
                 loadSubtitleFile(mPrefs.mediaUri);
             }
             if (skipToNextOnCancel) {
-                nextUri = findNext();
-                if (nextUri != null) {
-                    skipToNext();
-                }
+                ioExecutor.execute(() -> {
+                    final Uri uri = findNext();
+                    runOnUiThread(() -> {
+                        nextUri = uri;
+                        if (nextUri != null) {
+                            skipToNext();
+                        }
+                    });
+                });
             }
         });
         final AlertDialog dialog = builder.create();
@@ -2487,7 +2565,22 @@ public class PlayerActivity extends Activity {
     }
 
     void setEndControlsVisible(boolean visible) {
-        final int deleteVisible = (visible && haveMedia && Utils.isDeletable(this, mPrefs.mediaUri)) ? View.VISIBLE : View.INVISIBLE;
+        endControlsVisible = visible;
+        if (haveMedia && mPrefs.mediaUri != null && !mPrefs.mediaUri.equals(deletableCheckedUri) && !ioExecutor.isShutdown()) {
+            final Uri uri = mPrefs.mediaUri;
+            deletableCheckedUri = uri;
+            mediaDeletable = false;
+            ioExecutor.execute(() -> {
+                final boolean deletable = Utils.isDeletable(this, uri);
+                runOnUiThread(() -> {
+                    if (uri.equals(deletableCheckedUri)) {
+                        mediaDeletable = deletable;
+                        setEndControlsVisible(endControlsVisible);
+                    }
+                });
+            });
+        }
+        final int deleteVisible = (visible && haveMedia && mediaDeletable) ? View.VISIBLE : View.INVISIBLE;
         final int nextVisible = (visible && haveMedia && (nextUri != null || (mPrefs.askScope && !isTvBox))) ? View.VISIBLE : View.INVISIBLE;
         findViewById(R.id.delete).setVisibility(deleteVisible);
         findViewById(R.id.next).setVisibility(nextVisible);
@@ -2710,9 +2803,7 @@ public class PlayerActivity extends Activity {
                 }
             }
             if (!added && Utils.fileExists(this, uri)) {
-                subtitles.add(SubtitleUtils.buildSubtitle(this, uri, null, false).buildUpon()
-                        .setId(uri.toString())
-                        .build());
+                subtitles.add(buildSubtitle(uri, false));
             }
         }
     }

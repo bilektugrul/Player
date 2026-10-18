@@ -31,6 +31,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class Prefs {
     // Previously used
@@ -79,6 +81,7 @@ public class Prefs {
 
     private static final int MAX_SUBTITLE_DELAY_ENTRIES = 25;
     private static final int MAX_MEDIA_SUBTITLE_ENTRIES = 100;
+    private static final ExecutorService SAVE_EXECUTOR = Executors.newSingleThreadExecutor();
 
     public static final String TRACK_DEFAULT = "default";
     public static final String TRACK_DEVICE = "device";
@@ -319,15 +322,18 @@ public class Prefs {
     }
 
     private void savePositions() {
-        try {
-            FileOutputStream fos = mContext.openFileOutput("positions", Context.MODE_PRIVATE);
-            ObjectOutputStream os = new ObjectOutputStream(fos);
-            os.writeObject(positions);
-            os.close();
-            fos.close();
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
+        final LinkedHashMap snapshot = new LinkedHashMap(positions);
+        SAVE_EXECUTOR.execute(() -> {
+            try {
+                FileOutputStream fos = mContext.openFileOutput("positions", Context.MODE_PRIVATE);
+                ObjectOutputStream os = new ObjectOutputStream(fos);
+                os.writeObject(snapshot);
+                os.close();
+                fos.close();
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+        });
     }
 
     private void loadPositions() {
