@@ -17,14 +17,19 @@ import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLEncoder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
@@ -41,6 +46,8 @@ public class OpenSubtitlesService {
     private static final String API_V1_BASE_URL = "https://api.opensubtitles.com/api/v1";
 
     private static OkHttpClient activeClient;
+
+    private static final List<String> SUBTITLE_EXTENSIONS = Arrays.asList("srt", "ass", "ssa", "vtt", "ttml", "sub", "txt");
 
     public static synchronized void cancelDownloads() {
         if (activeClient != null) {
@@ -107,7 +114,7 @@ public class OpenSubtitlesService {
         void onError(String error, List<String> logs);
     }
 
-    public static void searchSubtitles(Context context, Uri videoUri, String query, String languageCodes, String apiKey, SearchCallback callback) {
+    public static void searchSubtitles(Context context, Uri videoUri, String query, String languageCodes, String apiKey, String subDlApiKey, SearchCallback callback) {
         new Thread(() -> {
             List<String> logs = new ArrayList<>();
             try {
@@ -156,9 +163,13 @@ public class OpenSubtitlesService {
 
                 // 5. SubDL API Fallback
                 if (results.isEmpty() && !TextUtils.isEmpty(simplifiedTitle)) {
-                    logs.add("\n[Stage 5] Querying SubDL Fallback API for: '" + simplifiedTitle + "'");
-                    List<SubtitleItem> subDlResults = searchSubDl(client, simplifiedTitle, langs, logs);
-                    results.addAll(subDlResults);
+                    if (TextUtils.isEmpty(subDlApiKey)) {
+                        logs.add("\n[Stage 5] SubDL fallback skipped (no SubDL API key in Settings).");
+                    } else {
+                        logs.add("\n[Stage 5] Querying SubDL Fallback API for: '" + simplifiedTitle + "'");
+                        List<SubtitleItem> subDlResults = searchSubDl(client, simplifiedTitle, langs, subDlApiKey, logs);
+                        results.addAll(subDlResults);
+                    }
                 }
 
                 logs.add("\n--- Search Complete. Found: " + results.size() + " subtitles ---");
@@ -342,12 +353,13 @@ public class OpenSubtitlesService {
         return items;
     }
 
-    private static List<SubtitleItem> searchSubDl(OkHttpClient client, String query, String langs, List<String> logs) {
+    private static List<SubtitleItem> searchSubDl(OkHttpClient client, String query, String langs, String apiKey, List<String> logs) {
         List<SubtitleItem> items = new ArrayList<>();
         try {
             String iso2Langs = formatIso2Langs(langs);
             String url = "https://api.subdl.com/api/v1/subtitles?film_name=" + URLEncoder.encode(query, "UTF-8") + (TextUtils.isEmpty(iso2Langs) ? "" : "&languages=" + iso2Langs);
             logs.add("GET SubDL: " + url);
+            url += "&api_key=" + URLEncoder.encode(apiKey, "UTF-8");
 
             Request request = new Request.Builder()
                     .url(url)
@@ -369,12 +381,15 @@ public class OpenSubtitlesService {
                     String name = obj.optString("release_name", obj.optString("name", "Subtitle"));
                     String lang = obj.optString("lang", "en");
                     String dlUrl = obj.optString("url", obj.optString("download_url", ""));
-                    String id = String.valueOf(i);
-
                     if (!TextUtils.isEmpty(dlUrl)) {
                         if (!dlUrl.startsWith("http")) {
                             dlUrl = "https://dl.subdl.com" + dlUrl;
                         }
+                        String fileName = Uri.parse(dlUrl).getLastPathSegment();
+                        if (fileName != null && fileName.contains(".")) {
+                            fileName = fileName.substring(0, fileName.lastIndexOf('.'));
+                        }
+                        String id = "subdl-" + (TextUtils.isEmpty(fileName) ? String.valueOf(dlUrl.hashCode()) : fileName);
                         items.add(new SubtitleItem(id, name, lang, lang, "5.0", 100, dlUrl, "srt", false));
                     }
                 }
@@ -449,12 +464,22 @@ public class OpenSubtitlesService {
                     bis.reset();
 
                     InputStream finalStream = bis;
+                    String format = null;
                     if (b1 == 0x1f && b2 == 0x8b) {
                         logs.add("Decompressing GZIP stream...");
                         finalStream = new GZIPInputStream(bis);
+                    } else if (b1 == 'P' && b2 == 'K') {
+                        logs.add("Extracting subtitle from ZIP archive...");
+                        ZipInputStream zipStream = new ZipInputStream(bis);
+                        format = findSubtitleEntry(zipStream, logs);
+                        if (format == null) {
+                            callback.onError("No subtitle file found in ZIP archive", logs);
+                            return;
+                        }
+                        finalStream = zipStream;
                     }
 
-                    File targetFile = getSubtitleFile(context, videoUri, item);
+                    File targetFile = getSubtitleFile(context, videoUri, item, format);
                     logs.add("Input Video URI: " + (videoUri != null ? videoUri.toString() : "null"));
                     logs.add("Resolved Target File: " + targetFile.getAbsolutePath());
                     android.util.Log.d("OpenSubtitles", "Video URI: " + videoUri);
@@ -565,11 +590,34 @@ public class OpenSubtitlesService {
         return targetDir;
     }
 
+    private static String findSubtitleEntry(ZipInputStream zipStream, List<String> logs) throws IOException {
+        ZipEntry entry;
+        while ((entry = zipStream.getNextEntry()) != null) {
+            String name = entry.getName();
+            logs.add("ZIP entry: " + name);
+            if (entry.isDirectory() || !name.contains(".")) {
+                continue;
+            }
+            String ext = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.US);
+            if (SUBTITLE_EXTENSIONS.contains(ext)) {
+                return ext;
+            }
+        }
+        return null;
+    }
+
     public static File getSubtitleFile(Context context, Uri videoUri, SubtitleItem item) {
+        return getSubtitleFile(context, videoUri, item, null);
+    }
+
+    private static File getSubtitleFile(Context context, Uri videoUri, SubtitleItem item, String format) {
         File targetDir = getTargetDir(context, videoUri);
 
         String rawTitle = item.title != null && !item.title.trim().isEmpty() ? item.title.trim() : "subtitle";
-        String ext = item.format != null ? item.format.replaceAll("[^a-zA-Z0-9]", "") : "";
+        if (format == null) {
+            format = item.format;
+        }
+        String ext = format != null ? format.replaceAll("[^a-zA-Z0-9]", "") : "";
         if (ext.isEmpty()) {
             ext = "srt";
         }

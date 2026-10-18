@@ -102,6 +102,11 @@
             app:summary="Optional API key for OpenSubtitles.com API v1"
             app:useSimpleSummaryProvider="true" />
 
+        <EditTextPreference
+            app:key="subDlApiKey"
+            app:title="SubDL API Key"
+            app:summary="Optional API key for subdl.com, used when OpenSubtitles finds nothing" />
+
         <Preference
             app:key="clearCachedSubtitles"
             app:title="Clear Cached Subtitles"

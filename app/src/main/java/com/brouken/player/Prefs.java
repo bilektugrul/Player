@@ -121,12 +121,14 @@ public class Prefs {
     public SubtitleEdgeType subtitleEdgeType = SubtitleEdgeType.Default;
     public SubtitleTypeface subtitleTypeface = SubtitleTypeface.Regular;
     static final String PREF_KEY_OPENSUBTITLES_API_KEY = "openSubtitlesApiKey";
+    static final String PREF_KEY_SUBDL_API_KEY = "subDlApiKey";
     static final String PREF_KEY_SUBTITLE_DOWNLOAD_LANGUAGES = "subtitleDownloadLanguages";
     static final String PREF_KEY_DOWNLOADED_SUBTITLE_IDS = "downloadedSubtitleIds";
 
     public boolean subtitleCustomFontEnabled;
     public String subtitleCustomFontName;
     public String openSubtitlesApiKey = "";
+    public String subDlApiKey = "";
     public Set<String> subtitleDownloadLanguages = new HashSet<>();
     public Set<String> downloadedSubtitleIds = new HashSet<>();
 
@@ -206,6 +208,7 @@ public class Prefs {
         subtitleCustomFontEnabled = mSharedPreferences.getBoolean(PREF_KEY_SUBTITLE_CUSTOM_FONT_ENABLED, subtitleCustomFontEnabled);
         subtitleCustomFontName = mSharedPreferences.getString(PREF_KEY_SUBTITLE_CUSTOM_FONT_NAME, subtitleCustomFontName);
         openSubtitlesApiKey = mSharedPreferences.getString(PREF_KEY_OPENSUBTITLES_API_KEY, openSubtitlesApiKey);
+        subDlApiKey = mSharedPreferences.getString(PREF_KEY_SUBDL_API_KEY, subDlApiKey);
         subtitleDownloadLanguages = mSharedPreferences.getStringSet(PREF_KEY_SUBTITLE_DOWNLOAD_LANGUAGES, subtitleDownloadLanguages);
         downloadedSubtitleIds = new HashSet<>(mSharedPreferences.getStringSet(PREF_KEY_DOWNLOADED_SUBTITLE_IDS, downloadedSubtitleIds));
     }

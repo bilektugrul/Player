@@ -286,7 +286,7 @@ public class SubtitleDownloaderDialog {
         textEmpty.setVisibility(View.GONE);
         adapter.setItems(new ArrayList<>());
 
-        OpenSubtitlesService.searchSubtitles(activity, videoUri, query, langCodes, apiKey, new OpenSubtitlesService.SearchCallback() {
+        OpenSubtitlesService.searchSubtitles(activity, videoUri, query, langCodes, apiKey, activity.mPrefs.subDlApiKey, new OpenSubtitlesService.SearchCallback() {
             @Override
             public void onSuccess(List<OpenSubtitlesService.SubtitleItem> items, List<String> logs) {
                 activity.runOnUiThread(() -> {
