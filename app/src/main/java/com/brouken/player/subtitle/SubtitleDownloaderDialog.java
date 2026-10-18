@@ -115,6 +115,7 @@ public class SubtitleDownloaderDialog {
     }
 
     public void show() {
+        OpenSubtitlesService.clearTargetDirCache();
         previousOrientation = activity.getRequestedOrientation();
         activity.setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
 
