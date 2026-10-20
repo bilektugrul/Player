@@ -21,6 +21,7 @@ public class CustomDefaultTimeBar extends DefaultTimeBar {
     private Rect progressBar;
     private boolean scrubbing;
     private int scrubbingStartX;
+    private boolean tapCandidate;
 
     private long forwardMs = 0;
     private long durationMs = 0;
@@ -89,12 +90,30 @@ public class CustomDefaultTimeBar extends DefaultTimeBar {
     public boolean onTouchEvent(MotionEvent event) {
         if (event.getAction() == MotionEvent.ACTION_DOWN && scrubberBar != null) {
             scrubbing = false;
+            tapCandidate = false;
             scrubbingStartX = (int)event.getX();
             final int distanceFromScrubber = Math.abs(scrubberBar.right - scrubbingStartX);
-            if (distanceFromScrubber > Utils.dpToPx(24))
+            if (distanceFromScrubber > Utils.dpToPx(24)) {
+                tapCandidate = isEnabled();
                 return true;
-            else
+            } else
                 scrubbing = true;
+        }
+        if (tapCandidate) {
+            switch (event.getAction()) {
+                case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(((int)event.getX()) - scrubbingStartX) > Utils.dpToPx(6)) {
+                        tapCandidate = false;
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    tapCandidate = false;
+                    seekToX(event.getX());
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    tapCandidate = false;
+                    return true;
+            }
         }
         if (!scrubbing && event.getAction() == MotionEvent.ACTION_MOVE && scrubberBar != null) {
             final int distanceFromStart = Math.abs(((int)event.getX()) - scrubbingStartX);
@@ -112,5 +131,30 @@ public class CustomDefaultTimeBar extends DefaultTimeBar {
             }
         }
         return super.onTouchEvent(event);
+    }
+
+    private void seekToX(float x) {
+        if (progressBar == null || progressBar.width() <= 0) {
+            return;
+        }
+        try {
+            final Field durationField = DefaultTimeBar.class.getDeclaredField("duration");
+            durationField.setAccessible(true);
+            final long duration = durationField.getLong(this);
+            if (duration <= 0) {
+                return;
+            }
+            final float fraction = Math.max(0f, Math.min(1f, (x - progressBar.left) / progressBar.width()));
+            final long position = (long) (fraction * duration);
+
+            final Method startScrubbing = DefaultTimeBar.class.getDeclaredMethod("startScrubbing", long.class);
+            startScrubbing.setAccessible(true);
+            startScrubbing.invoke(this, position);
+            final Method stopScrubbing = DefaultTimeBar.class.getDeclaredMethod("stopScrubbing", boolean.class);
+            stopScrubbing.setAccessible(true);
+            stopScrubbing.invoke(this, false);
+        } catch (NoSuchFieldException | NoSuchMethodException | SecurityException | IllegalAccessException | IllegalArgumentException | InvocationTargetException e) {
+            e.printStackTrace();
+        }
     }
 }

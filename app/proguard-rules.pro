@@ -19,3 +19,10 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+-keepclassmembers class androidx.media3.ui.DefaultTimeBar {
+    private android.graphics.Rect scrubberBar;
+    private android.graphics.Rect progressBar;
+    private long duration;
+    private void startScrubbing(long);
+    private void stopScrubbing(boolean);
+}
