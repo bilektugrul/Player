@@ -98,6 +98,8 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.video.MediaCodecVideoRenderer;
+import androidx.media3.exoplayer.video.VideoRendererEventListener;
 import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.extractor.text.SubtitleParser;
 import androidx.media3.extractor.ts.DefaultTsPayloadReaderFactory;
@@ -121,6 +123,8 @@ import com.brouken.player.subtitle.DelayedTextRenderer;
 import com.getkeepsafe.taptargetview.TapTarget;
 import com.getkeepsafe.taptargetview.TapTargetView;
 import com.google.android.material.snackbar.Snackbar;
+
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegVideoRenderer;
 
 import java.io.File;
 import java.lang.reflect.Field;
@@ -1454,6 +1458,29 @@ public class PlayerActivity extends Activity {
                 for (Renderer renderer : textRenderers) {
                     out.add(new DelayedTextRenderer(renderer, subtitleDelayMs));
                 }
+            }
+
+            @Override
+            protected void buildVideoRenderers(@NonNull Context context, int extensionRendererMode, @NonNull MediaCodecSelector mediaCodecSelector,
+                                               boolean enableDecoderFallback, @NonNull Handler eventHandler, @NonNull VideoRendererEventListener eventListener,
+                                               long allowedVideoJoiningTimeMs, @NonNull ArrayList<Renderer> out) {
+                super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener,
+                        allowedVideoJoiningTimeMs, out);
+                if (extensionRendererMode == EXTENSION_RENDERER_MODE_OFF) {
+                    return;
+                }
+                FfmpegVideoRenderer ffmpegVideoRenderer = new FfmpegVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener,
+                        MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY);
+                int index = out.size();
+                if (extensionRendererMode == EXTENSION_RENDERER_MODE_PREFER) {
+                    for (int i = 0; i < out.size(); i++) {
+                        if (out.get(i) instanceof MediaCodecVideoRenderer) {
+                            index = i;
+                            break;
+                        }
+                    }
+                }
+                out.add(index, ffmpegVideoRenderer);
             }
         }
                 .setExtensionRendererMode(mPrefs.decoderPriority)
