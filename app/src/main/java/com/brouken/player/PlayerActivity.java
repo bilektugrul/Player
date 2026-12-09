@@ -45,6 +45,7 @@ import android.util.Base64;
 import android.util.DisplayMetrics;
 import android.util.Rational;
 import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -56,7 +57,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.accessibility.CaptioningManager;
 import android.widget.FrameLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -252,6 +252,8 @@ public class PlayerActivity extends Activity {
     int targetBufferBytes;
     String videoDecoderName;
     String audioDecoderName;
+    private int bottomInset;
+    private int controlsExtraHeight;
 
     Runnable barsHider = () -> {
         if (playerView != null && !controllerVisible) {
@@ -619,11 +621,6 @@ public class PlayerActivity extends Activity {
                     exoTop.getLayoutParams().height = windowInsets.getSystemWindowInsetTop();
                     Utils.setViewMargins(exoTop, left, 0, right, 0);
 
-                    final FrameLayout exoBottomBar = findViewById(R.id.exo_bottom_bar);
-                    ViewGroup.LayoutParams params = exoBottomBar.getLayoutParams();
-                    params.height = getResources().getDimensionPixelSize(R.dimen.exo_styled_bottom_bar_height) + windowInsets.getSystemWindowInsetBottom();
-                    exoBottomBar.setLayoutParams(params);
-
                     findViewById(R.id.exo_left).getLayoutParams().width = left;
                     findViewById(R.id.exo_right).getLayoutParams().width = right;
 
@@ -632,6 +629,7 @@ public class PlayerActivity extends Activity {
                 } else {
                     view.setPadding(0, windowInsets.getSystemWindowInsetTop(), 0, windowInsets.getSystemWindowInsetBottom());
                 }
+                bottomInset = progressBarMarginBottom;
 
                 Utils.setViewParams(titleView, paddingLeft + titleViewPaddingHorizontal, titleViewPaddingVertical, paddingRight + titleViewPaddingHorizontal, titleViewPaddingVertical,
                         marginLeft, windowInsets.getSystemWindowInsetTop(), marginRight, 0);
@@ -640,7 +638,8 @@ public class PlayerActivity extends Activity {
                         marginLeft, 0, marginRight, 0);
 
                 Utils.setViewParams(findViewById(R.id.exo_progress), windowInsets.getSystemWindowInsetLeft(), 0, windowInsets.getSystemWindowInsetRight(), 0,
-                        0, 0, 0, getResources().getDimensionPixelSize(R.dimen.exo_styled_progress_margin_bottom) + progressBarMarginBottom);
+                        0, 0, 0, 0);
+                updateBottomBarHeight();
 
                 Utils.setViewMargins(findViewById(R.id.exo_error_message), 0, windowInsets.getSystemWindowInsetTop() / 2, 0, getResources().getDimensionPixelSize(R.dimen.exo_error_message_margin_bottom) + windowInsets.getSystemWindowInsetBottom() / 2);
 
@@ -712,8 +711,9 @@ public class PlayerActivity extends Activity {
 
         updateButtons(false);
 
-        final HorizontalScrollView horizontalScrollView = (HorizontalScrollView) getLayoutInflater().inflate(R.layout.controls, null);
-        final LinearLayout controls = horizontalScrollView.findViewById(R.id.controls);
+        final ControlsLayout controls = (ControlsLayout) getLayoutInflater().inflate(R.layout.controls, null);
+        controls.setReservedView(findViewById(R.id.exo_time));
+        controls.setOnRowsChangedListener(rows -> updateControlsRows(rows, controls.getCellHeight()));
 
         controls.addView(buttonOpen);
         controls.addView(exoSubtitle);
@@ -731,11 +731,7 @@ public class PlayerActivity extends Activity {
         }
         controls.addView(exoSettings);
 
-        exoBasicControls.addView(horizontalScrollView);
-
-        if (Build.VERSION.SDK_INT > 23) {
-            horizontalScrollView.setOnScrollChangeListener((view, i, i1, i2, i3) -> resetHideCallbacks());
-        }
+        exoBasicControls.addView(controls);
 
         playerView.setControllerVisibilityListener(new PlayerView.ControllerVisibilityListener() {
             @Override
@@ -2683,6 +2679,43 @@ public class PlayerActivity extends Activity {
         } catch (SecurityException e) {
             e.printStackTrace();
         }
+    }
+
+    private void updateControlsRows(int rows, int cellHeight) {
+        final LinearLayout exoTime = findViewById(R.id.exo_time);
+        final View exoBasicControls = findViewById(R.id.exo_basic_controls);
+        final FrameLayout.LayoutParams timeParams = (FrameLayout.LayoutParams) exoTime.getLayoutParams();
+        final FrameLayout.LayoutParams controlsParams = (FrameLayout.LayoutParams) exoBasicControls.getLayoutParams();
+        if (rows > 1) {
+            final int barHeight = getResources().getDimensionPixelSize(R.dimen.exo_styled_bottom_bar_height);
+            timeParams.gravity = Gravity.TOP | Gravity.START;
+            timeParams.height = barHeight;
+            controlsParams.gravity = Gravity.TOP | Gravity.END;
+            controlsParams.topMargin = (barHeight - cellHeight) / 2;
+            controlsExtraHeight = (rows - 1) * cellHeight;
+        } else {
+            timeParams.gravity = Gravity.CENTER_VERTICAL | Gravity.START;
+            timeParams.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            controlsParams.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+            controlsParams.topMargin = 0;
+            controlsExtraHeight = 0;
+        }
+        exoTime.setGravity(Gravity.CENTER_VERTICAL);
+        exoTime.setLayoutParams(timeParams);
+        exoBasicControls.setLayoutParams(controlsParams);
+        updateBottomBarHeight();
+    }
+
+    private void updateBottomBarHeight() {
+        final View exoBottomBar = findViewById(R.id.exo_bottom_bar);
+        final ViewGroup.LayoutParams barParams = exoBottomBar.getLayoutParams();
+        barParams.height = getResources().getDimensionPixelSize(R.dimen.exo_styled_bottom_bar_height) + bottomInset + controlsExtraHeight;
+        exoBottomBar.setLayoutParams(barParams);
+
+        final View exoProgress = findViewById(R.id.exo_progress);
+        final ViewGroup.MarginLayoutParams progressParams = (ViewGroup.MarginLayoutParams) exoProgress.getLayoutParams();
+        progressParams.bottomMargin = getResources().getDimensionPixelSize(R.dimen.exo_styled_progress_margin_bottom) + bottomInset + controlsExtraHeight;
+        exoProgress.setLayoutParams(progressParams);
     }
 
     void updateButtons(final boolean enable) {
